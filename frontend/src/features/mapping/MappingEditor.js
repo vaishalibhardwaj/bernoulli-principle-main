@@ -224,12 +224,14 @@ export default function MappingEditor() {
             {!analysing && (<>
               <div className="form-grid" style={{ marginTop: 16 }} data-testid="sample-settings">
                 <div className="field"><label className="field-label">File type {hdr === null && startCol === null && <span className="chip chip-auto"><Sparkles size={10} /> Auto-detected</span>}</label><input className="input" value={meta?.detect.fileType || "—"} readOnly disabled /></div>
-                <div className="field"><label className="field-label">Header row {hdr === null ? <span className="chip chip-auto"><Sparkles size={10} /> Auto-detected</span> : <span className="chip chip-edited">Edited</span>}</label>
-                  <input className="input tnum" disabled={isView} value={headerIdx + 1} onChange={(e) => { const n = parseInt(e.target.value, 10); if (n >= 1 && n <= preview.rows.length) setHdr(n - 1); }} data-testid="map-header-row" /></div>
-                <div className="field"><label className="field-label">Start column {startCol === null ? <span className="chip chip-auto"><Sparkles size={10} /> Auto-detected</span> : <span className="chip chip-edited">Edited</span>}</label>
-                  <input className="input tnum" disabled={isView} value={firstCol} onChange={(e) => { const n = parseInt(e.target.value, 10); if (n >= 1) setStartCol(n); }} data-testid="map-start-col" /></div>
+                {/* Start row and start column come from the bank setup (1 Dec): shown here, changed only there. */}
+                <div className="field"><label className="field-label">Start row (header) <span className="chip chip-previous">From the bank setup</span></label>
+                  <input className="input tnum" value={headerIdx + 1} readOnly disabled data-testid="map-header-row" /></div>
+                <div className="field"><label className="field-label">Start column <span className="chip chip-previous">From the bank setup</span></label>
+                  <input className="input tnum" value={firstCol} readOnly disabled data-testid="map-start-col" /></div>
+                <p className="muted full" style={{ fontSize: 12, margin: 0 }}>These are set once in the bank's setup, so they are view-only here. To change them, edit the bank setup (or ask the super admin, if they come from the bank default).</p>
               </div>
-              <PreviewTable rows={preview.rows} headerIdx={headerIdx} maxRows={40} startColumn={firstCol} caption="Whole sample file — the highlighted row is the header" onPickRow={isView ? undefined : (i) => setHdr(i)} />
+              <PreviewTable rows={preview.rows} headerIdx={headerIdx} maxRows={40} startColumn={firstCol} caption="Whole sample file — the highlighted row is the header, from the bank setup" />
               {fields.some((f) => f.status === "mismatch") && <div className="note warn" style={{ marginTop: 12 }}><AlertTriangle size={14} /><div>{fields.filter((f) => f.status === "mismatch").length} mapped field(s) point to a column that isn't in this sample. You'll re-map them in step 3.</div></div>}
             </>)}
             <div style={{ marginTop: 18 }}><button className="btn btn-primary" onClick={() => setStep(1)} data-testid="map-to-header">Continue to header</button></div>
@@ -237,11 +239,11 @@ export default function MappingEditor() {
 
           {step === 1 && (<>
             <div className="step-title">Pick Header Row</div>
-            <p className="step-desc">Confirm the row that contains the column names. Rows above it are skipped.</p>
+            <p className="step-desc">The row with the column names comes from the bank setup and is view-only here. Rows above it are skipped.</p>
             {meta && mapping.headerRow && meta.detect.startRow !== mapping.headerRow && (
               <div style={{ marginBottom: 12 }}><div className="note warn"><AlertTriangle /><div>Header scoring found the column names on <b>row {meta.detect.startRow}</b>, but the setup says <b>row {mapping.headerRow}</b>. Please confirm.</div></div></div>
             )}
-            <PreviewTable rows={preview.rows} headerIdx={headerIdx} maxRows={40} startColumn={firstCol} caption={`Whole sample — header on row ${headerIdx + 1}${hdr === null ? " (detected)" : " (your pick)"}`} onPickRow={isView ? undefined : (i) => setHdr(i)} />
+            <PreviewTable rows={preview.rows} headerIdx={headerIdx} maxRows={40} startColumn={firstCol} caption={`Whole sample — header on row ${headerIdx + 1}, from the bank setup`} />
             <div style={{ marginTop: 18, display: "flex", gap: 10 }}>
               <button className="btn btn-success" onClick={() => { setHeaderConfirmed(true); setStep(2); toast.success("Header confirmed"); }} data-testid="btn-confirm-header"><Check size={15} /> Confirm header</button>
               <button className="btn btn-outline" onClick={() => setStep(0)}>Back</button>

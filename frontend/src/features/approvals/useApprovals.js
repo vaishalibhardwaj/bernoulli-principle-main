@@ -8,13 +8,14 @@ import { delayedInterest } from "@/mock/opsSeed";
 import { BANK_HEAD, BANK_ROWS } from "@/features/setup/StartPreview";
 import { useMatchActions } from "@/features/match/matchActions";
 import { AREAS, templatesFrom, tasksFor } from "@/features/today/todayTasks";
+import { defaultDiff, withDefaults, showValue } from "@/lib/bankDefaults";
 
 /**
  * Everything waiting for a checker, from every screen, in one list.
  * Simple items can be approved inline; ones that need a diff/impact review link to their screen.
  */
 export function useApprovals() {
-  const { collections: c, perms, act, approve, reject, currentUser, personaUser, amcUser } = useStore();
+  const { collections: c, perms, act, approve, reject, currentUser, personaUser, amcUser, upsert, addAudit } = useStore();
   const { setStatus } = useMatchActions();
   const items = [];
   const mine = (owner) => owner && (owner === currentUser || owner.split(" ")[0] === currentUser);
@@ -82,11 +83,39 @@ export function useApprovals() {
     approve: () => act({ screen: "ingestion", cap: "approve", kind: "files", id: f.id, patch: { status: "loaded", fingerprint: f.fingerprint + "·v2", checks: f.checks.map((x) => ({ ...x, ok: true })) }, audit: { entityLabel: `${f.bankName} ·${f.accountNumber.slice(-4)}`, action: "Approve mapping change", from: "Mapping change pending", to: "Loaded" } }),
     reject: () => act({ screen: "ingestion", cap: "approve", kind: "files", id: f.id, patch: { status: "drift" }, audit: { entityLabel: `${f.bankName} ·${f.accountNumber.slice(-4)}`, action: "Return mapping change", from: "Mapping change pending", to: "Format drift" } }),
   }));
+  // Bank defaults (1 Dec): a super admin's change is approved by a teammate, then cascades to every account at the bank.
+  (c.bank_defaults || []).filter((d) => d.pending).forEach((d) => {
+    const p = d.pending;
+    const changes = defaultDiff(p.isNew ? {} : d, p.values);
+    const accounts = (c.bank_config || []).filter((x) => x.bankName === d.bankName && x.status !== "rejected");
+    add("bank_defaults", {
+      id: d.id, when: p.at, kind: "Bank default", owner: p.by, ownerId: p.byId, priority: 6,
+      title: p.isNew ? `New default setup for ${d.bankName}` : `Change the ${d.bankName} default`,
+      detail: `${changes.length} value${changes.length === 1 ? "" : "s"} · applies to ${accounts.length} account setup${accounts.length === 1 ? "" : "s"} · sent by ${p.by}`,
+      sample: { facts: [["Bank", d.bankName], ["Accounts it applies to", String(accounts.length)], ["Fields others may change", (p.editableFields || []).length ? `${p.editableFields.length}, for ${(p.editorRoles || []).length} role(s) and ${(p.editors || []).length} people` : "None"]],
+        head: ["Value", "Now", "After approval"], rows: changes.map((x) => [x.label, showValue(x.key, x.from), showValue(x.key, x.to)]), note: "Fields someone was allowed to change on an account, and did, keep that account's value." },
+      approve: () => {
+        const next = { ...d, ...p.values, editableFields: p.editableFields || [], editors: p.editors || [], editorRoles: p.editorRoles || [], sampleFileName: p.sampleFileName || d.sampleFileName, version: (d.version || 0) + 1, status: "active", pending: null, updatedBy: p.by, updatedAt: new Date().toISOString(), approvedBy: currentUser };
+        upsert("bank_defaults", next);
+        accounts.forEach((x) => upsert("bank_config", withDefaults(x, next)));
+        addAudit({ entityType: "bank_defaults", entityId: d.id, entityLabel: `${d.bankName} default`, action: p.isNew ? "Approve new bank default" : "Approve bank default change", from: p.isNew ? "None" : `Version ${d.version}`, to: `Version ${next.version}`, comment: `Applied to ${accounts.length} account setup(s). ${changes.map((x) => `${x.label}: ${showValue(x.key, x.from)} → ${showValue(x.key, x.to)}`).join("; ")}` });
+        return { ok: true };
+      },
+      reject: (comment) => {
+        upsert("bank_defaults", { ...d, pending: null });
+        addAudit({ entityType: "bank_defaults", entityId: d.id, entityLabel: `${d.bankName} default`, action: "Send back bank default change", from: "Pending Approval", to: p.isNew ? "Not set up" : `Version ${d.version} kept`, comment });
+        return { ok: true };
+      },
+    });
+  });
   // Need a side-by-side review → open their own screen
   ["bank_config", "credit_config", "bank_mapping"].forEach((k) => (c[k] || []).filter((x) => x.status === "pending").forEach((x) => add(k === "bank_config" ? "bank_setup" : k === "credit_config" ? "credit_mis" : "mapping", {
     id: x.id, amc: k === "bank_mapping" ? undefined : amcOfAccount(x.accountNumber) || x.amc, kind: { bank_config: "Bank setup", credit_config: "Credit MIS setup", bank_mapping: "Column mapping" }[k], title: `${x.bankName || x.paCode || "Setup"} · ${maskAccount(x.accountNumber)}`, detail: `Submitted by ${x.owner || "—"}`, ownerId: x.ownerId, owner: x.owner, priority: 7, when: x.submittedAt || x.lastUpdated, record: { ...x, _kind: k }, needsComment: true,
-    config: { kind: k, approve: () => { try { approve(k, x.id, `${x.bankName} · ${maskAccount(x.accountNumber)}`); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } } },
-    reject: (comment) => { if (!comment || comment.trim().length < 10) return { ok: false, error: "A comment of at least 10 characters is required to send a setup back" }; try { reject(k, x.id, comment.trim(), `${x.bankName} · ${maskAccount(x.accountNumber)}`); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } },
+    // No field-by-field eyeball step for Bank and Credit MIS setups (1 Dec): the maker resolved every warning against the
+    // sample and typed those fields twice; the checker reviews the summary.
+    verify: false,
+    config: { kind: k, approve: (extra) => { try { approve(k, x.id, `${x.bankName} · ${maskAccount(x.accountNumber)}`, extra); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } } },
+    reject: (comment, extra) => { if (!comment || comment.trim().length < 10) return { ok: false, error: "A comment of at least 10 characters is required to send a setup back" }; try { reject(k, x.id, comment.trim(), `${x.bankName} · ${maskAccount(x.accountNumber)}`, extra); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } },
   })));
   (c.status_map || []).filter((r) => r.status === "pending").forEach((r) => add("status_std", {
     id: r.id, when: r.createdAt, kind: "Transaction type", title: r.previous ? `Change “${r.previous.source}” → ${r.previous.system} to “${r.source}” → ${r.system}` : `Treat “${r.source}” as ${r.system}`, detail: `${r.kind === "credit" ? "Credit MIS · " : "Bank statement · "}${r.seenAt || (r.kind === "credit" ? "every aggregator" : "every bank")}${r.requestedBy ? ` · asked for by ${r.requestedBy}` : ""}`, owner: r.owner, priority: 8,

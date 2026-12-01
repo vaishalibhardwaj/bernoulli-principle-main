@@ -47,6 +47,21 @@ export const PRIMARY_USERS = [
     createdBy: "Meera Iyer",
   },
   {
+    // CAMS central super admin: owns the default bank setups (added 1 Dec).
+    id: "usr_sparky",
+    empNo: "EMP-1010",
+    name: "Sparky",
+    email: "sparky@camsonline.com",
+    phone: "+91 98211 10010",
+    designation: "Central super admin",
+    role: "admin",
+    roles: ["role_super_admin", "role_platform_admin"],
+    status: "active",
+    lastLogin: new Date(now - 2 * hour).toISOString(),
+    createdAt: new Date(now - 300 * day).toISOString(),
+    createdBy: "System",
+  },
+  {
     id: "usr_sneha",
     empNo: "EMP-1004",
     name: "Sneha Patil",
@@ -314,7 +329,7 @@ export function seedUsers() {
 
   // AMC scope, daily-cycle assignment and biometric punch-in (for the 10-day auto-deactivation policy).
   const AMC = ["HDFC Mutual Fund", "ICICI Prudential MF", "Aditya Birla Sun Life MF", "Kotak Mahindra MF", "Nippon India MF", "DSP Mutual Fund"];
-  const scope = { usr_priya: ["ALL"], usr_arun: ["HDFC Mutual Fund", "ICICI Prudential MF", "Kotak Mahindra MF"], usr_deepa: ["HDFC Mutual Fund", "ICICI Prudential MF"], usr_kavita: ["ALL"], usr_vikram: ["ALL"], usr_sanjay: ["ALL"], usr_meera: ["ALL"], usr_anil: ["ALL"], usr_sneha: ["ALL"], usr_rahul: ["ALL"], usr_fatima: ["ALL"], usr_joseph: ["ALL"], usr_rohit: ["ALL"], usr_farhan: ["DSP Mutual Fund"] };
+  const scope = { usr_priya: ["ALL"], usr_arun: ["HDFC Mutual Fund", "ICICI Prudential MF", "Kotak Mahindra MF"], usr_deepa: ["HDFC Mutual Fund", "ICICI Prudential MF"], usr_kavita: ["ALL"], usr_vikram: ["ALL"], usr_sanjay: ["ALL"], usr_meera: ["ALL"], usr_sparky: ["ALL"], usr_anil: ["ALL"], usr_sneha: ["ALL"], usr_rahul: ["ALL"], usr_fatima: ["ALL"], usr_joseph: ["ALL"], usr_rohit: ["ALL"], usr_farhan: ["DSP Mutual Fund"] };
   // Deepa works a large AMC desk: files, matching and refunds. Problem cases and fund release sit with other teams.
   const steps = { usr_deepa: ["files", "match", "refunds", "close"] };
   users.forEach((u, i) => {
@@ -336,7 +351,7 @@ export function seedUsers() {
 /** Sample people for modules that are not built yet (CRMS, Customer Support, Purchase, MIS Reports). Synthetic. */
 export const SAMPLE_MODULE_ROLES = [["role_crms_agent", 3, 0], ["role_cs_agent", 4, 1], ["role_pur_maker", 6, 2], ["role_mis_viewer", 7, 3]];
 export function addSampleModuleRoles(users) {
-  const named = new Set(["usr_meera", "usr_anil", "usr_rohit", "usr_priya", "usr_arun", "usr_kavita", "usr_vikram", "usr_sanjay", "usr_deepa"]);
+  const named = new Set(["usr_meera", "usr_anil", "usr_sparky", "usr_rohit", "usr_priya", "usr_arun", "usr_kavita", "usr_vikram", "usr_sanjay", "usr_deepa"]);
   users.forEach((u, i) => {
     if (named.has(u.id)) return;
     SAMPLE_MODULE_ROLES.forEach(([rid, every, off]) => { if (i % every === off && !(u.roles || []).includes(rid)) u.roles = [...(u.roles || []), rid]; });

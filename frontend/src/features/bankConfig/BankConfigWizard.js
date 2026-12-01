@@ -1,9 +1,9 @@
 import React from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Save, RotateCcw, Send, AlertTriangle, ShieldCheck, Pencil, Wand2, FileText, Check, Loader2, MoreHorizontal, Sparkles, Mail, X } from "lucide-react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, ArrowRight, Save, RotateCcw, Send, AlertTriangle, ShieldCheck, Pencil, Wand2, FileText, Check, Loader2, MoreHorizontal, Mail, X } from "lucide-react";
 import { useStore } from "@/state/store";
 import { BANK_MODES, RECON_TYPES } from "@/lib/constants";
-import { BANKS, accountsFor, accountMeta } from "@/mock/bankMaster";
+import { BANKS, accountsFor, accountMeta, subFundOf } from "@/mock/bankMaster";
 import { af, mockValue, pick } from "@/lib/autofill";
 import StepIndicator from "@/components/StepIndicator";
 import FileDropZone from "@/components/FileDropZone";
@@ -12,15 +12,18 @@ import { ConfirmModal, Modal } from "@/components/Modal";
 import { Toggle, PasswordInput, Note, VaultNote } from "@/components/bits";
 import { detectFor, buildPreview, detectAccountInSample } from "@/mock/sampleFiles";
 import { LIABILITY_CATEGORIES } from "@/lib/setupSchema";
-import { FILE_TYPES, STANDARD_FORMATS, isStandard, isDelimited, SEPARATORS, sepLabel, attachmentTypesFor, CAMS_DOMAIN, exampleFileNames, exampleSubjects, extFor, defaultSchedule, scheduleText } from "@/lib/setupSchema";
+import { FILE_TYPES, STANDARD_FORMATS, isStandard, isDelimited, SEPARATORS, sepLabel, attachmentTypesFor, CAMS_DOMAIN, exampleFileNames, exampleSubjects, extFor, defaultSchedule, scheduleText, scheduleProblems } from "@/lib/setupSchema";
 import { PatternTester, ScheduleField, TestConnection, ChangesCard } from "@/features/setup/SetupBits";
 import { maskAccount, formatDate, uid } from "@/lib/format";
 import { toast } from "sonner";
 import { SentScreen, HowRead } from "@/features/setup/SentScreen";
+import { systemRead, fileChecks, fileKeys, processingPrompts, needsFallback, fallbackState, duplicateSetup, accountChecks, manualSetupFor } from "@/lib/setupChecks";
+import { CheckBadge, CopiedNote, AiReadPanel, DefaultValue, FallbackPanel, FallbackPopup, DualEntryModal } from "@/features/setup/SetupChecksUI";
+import { defaultFor, banksWithDefault, canEditDefaultField, withDefaults, showValue, DEFAULT_LABEL, VARIANTS } from "@/lib/bankDefaults";
 
 const STEPS = [
   { key: "mode", label: "Download Mode" },
-  { key: "bank", label: "Bank Information" },
+  { key: "bank", label: "Bank & Sample" },
   { key: "conn", label: "Connection Details" },
   { key: "file", label: "File Configuration" },
   { key: "proc", label: "Processing Options" },
@@ -35,7 +38,8 @@ function defaults() {
     rejection: null, lastUpdated: null,
     maskedPattern: "", priority: "low", formatName: "",
     connection: { url: "", path: "", corporateId: "", loginId: "", passwordSet: false, _newPassword: "", _confirmPassword: "", schedule: defaultSchedule(), tested: null, subjectPattern: "", sender: "", receiver: "", attachmentPattern: "", zipOption: "none", _zipPassword: "" },
-    fileConfig: { fileType: "", separator: "", startRow: "", startColumn: "", uploadPath: "", uploadUser: "", uploadPasswordSet: false, _uploadPassword: "", fileNamePattern: "", sampleFileName: null, detected: {}, edited: {} },
+    fileConfig: { fileType: "", separator: "", startRow: "", startColumn: "", uploadPath: "", uploadUser: "", uploadPasswordSet: false, _uploadPassword: "", fileNamePattern: "", sampleFileName: null, detected: {}, edited: {}, overrides: {} },
+    fallback: { method: "", fileNamePattern: "" }, overrides: {}, copiedFrom: null,
     processing: { isActive: true, bulkUpload: false, computeRunningBalance: false, validateRunningBalance: true, runningBalanceCleanup: false, cleanupChars: "", directMatch: false, reconciliationType: "Subscription", liabilityCategory: "", descendingOrder: false },
   };
 }
@@ -43,7 +47,8 @@ function defaults() {
 export default function BankConfigWizard() {
   const { mode, id } = useParams();
   const nav = useNavigate();
-  const { get, saveDraft, submit, collections, perms } = useStore();
+  const { get, saveDraft, submit, collections, perms, personaUser } = useStore();
+  const [sp] = useSearchParams();
   const highCount = (collections.bank_config || []).filter((c) => c.priority === "high" && c.status === "active").length;
   const isView = mode === "view";
 
@@ -55,12 +60,24 @@ export default function BankConfigWizard() {
         const clone = JSON.parse(JSON.stringify(rec));
         // R7 — editing a live setup: keep the live version so the review shows what changes.
         if (mode === "edit" && ["active", "inactive"].includes(rec.status)) clone.baseline = JSON.parse(JSON.stringify(rec));
-        if (mode === "copy") { clone.id = uid("bc"); clone.status = "new"; clone.rejection = null; clone.accountNumber = ""; clone.schemeCode = ""; clone.assetClass = ""; clone.schemeName = ""; clone.maskedPattern = ""; clone.baseline = null; clone.approved = false; clone.sno = null; clone.remarks = []; }
-        return { ...base, ...clone, connection: { ...base.connection, ...clone.connection }, fileConfig: { ...base.fileConfig, ...clone.fileConfig }, processing: { ...base.processing, ...clone.processing } };
+        const fresh = { id: uid("bc"), status: "new", rejection: null, baseline: null, approved: false, sno: null, remarks: [], verifiedFields: {}, verifiedSample: null };
+        const from = { id: rec.id, label: `${rec.bankName} ·${(rec.accountNumber || "").slice(-4)} · ${BANK_MODES[rec.downloadMode]?.label || rec.downloadMode}` };
+        // Copy to another account: same bank and file settings, new account. Credentials are never copied.
+        if (mode === "copy") Object.assign(clone, fresh, { accountNumber: "", schemeCode: "", assetClass: "", schemeName: "", maskedPattern: "", copiedFrom: { ...from, how: "copy" },
+          connection: { ...clone.connection, passwordSet: false, credentialUpdatedAt: null, credentialUpdatedBy: null, tested: null },
+          fileConfig: { ...clone.fileConfig, sampleFileName: null, overrides: {} }, overrides: {} });
+        // Add channel: same account by another route. Bank details are kept; channel, connection, file settings and the
+        // file-reading switches start empty, because another channel usually sends a different file.
+        if (mode === "channel") Object.assign(clone, fresh, { downloadMode: "", formatName: "", connection: base.connection, fileConfig: base.fileConfig, fallback: base.fallback, overrides: {}, copiedFrom: { ...from, how: "channel", mode: rec.downloadMode },
+          processing: { ...base.processing, reconciliationType: rec.processing?.reconciliationType || "Subscription", liabilityCategory: rec.processing?.liabilityCategory || "", directMatch: !!rec.processing?.directMatch } });
+        return { ...base, ...clone, fallback: { ...base.fallback, ...(clone.fallback || {}) }, overrides: clone.overrides || {}, connection: { ...base.connection, ...clone.connection }, fileConfig: { ...base.fileConfig, ...clone.fileConfig, overrides: clone.fileConfig?.overrides || {} }, processing: { ...base.processing, ...clone.processing } };
       }
     }
+    // Opened from "Set up the fallback next": a Manual setup for the same bank and account.
+    if (sp.get("mode")) base.downloadMode = sp.get("mode");
+    if (sp.get("bank")) { const b = BANKS.find((x) => x.name === sp.get("bank")); const a = accountMeta(sp.get("bank"), sp.get("account")); Object.assign(base, { bankName: sp.get("bank"), bankCode: b?.code || "", accountNumber: a?.accountNumber || "", schemeCode: a?.schemeCode || "", schemeName: a?.schemeName || "", assetClass: a?.assetClass || "" }); }
     return base;
-  }, [id, mode, get]);
+  }, [id, mode, get]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [form, setForm] = React.useState(initial);
   const savedRef = React.useRef(initial);
@@ -75,6 +92,10 @@ export default function BankConfigWizard() {
   const [sent, setSent] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [replacingCred, setReplacingCred] = React.useState(!id);
+  const [fallbackPop, setFallbackPop] = React.useState(false);
+  const [dualOpen, setDualOpen] = React.useState(false);
+  // Fields that showed a warning at any point; each is typed again on submit (dual entry).
+  const [warned, setWarned] = React.useState(() => new Set(initial.reentered || []));
 
   const isManual = form.downloadMode === "manual";
   const label = `${form.bankName || "New Bank"} · ${form.accountNumber ? maskAccount(form.accountNumber) : "—"}`;
@@ -89,7 +110,7 @@ export default function BankConfigWizard() {
   // step status map for indicator
   const statusMap = {};
   STEPS.forEach((s, i) => {
-    if (s.key === "conn" && isManual) statusMap[s.key] = "na";
+    if (s.key === "conn" && (isManual || !form.downloadMode)) statusMap[s.key] = "na";
     else if (errorSteps[i]) statusMap[s.key] = "error";
     else if (i === step) statusMap[s.key] = "current";
     else if (i < step) statusMap[s.key] = "complete";
@@ -97,37 +118,62 @@ export default function BankConfigWizard() {
   });
 
   const gotoStep = (i) => { setStep(i); setMaxReached((m) => Math.max(m, i)); window.scrollTo(0, 0); };
-  const next = () => {
+  const next = (force) => {
+    const k = STEPS[step].key;
+    const mm = stepMismatches(k);
+    if (mm.length && !isView) { const { e, es } = validate(); setErrors(e); setErrorSteps(es); toast.error(`Fix the ${mm.length === 1 ? "value" : `${mm.length} values`} marked with a warning first`); return; }
+    if (k === "bank" && force !== true && !isView && form.accountNumber && needsFallback(form, "bank_config") && fbState === "incomplete" && !form.fallbackAsked) { setFallbackPop(true); return; }
+    setErrors({}); setErrorSteps({});
     let n = step + 1;
-    if (STEPS[n]?.key === "conn" && isManual) n += 1;
+    if (STEPS[n]?.key === "conn" && (isManual || !form.downloadMode)) n += 1;
     gotoStep(Math.min(n, STEPS.length - 1));
   };
   const back = () => {
     let p = step - 1;
-    if (STEPS[p]?.key === "conn" && isManual) p -= 1;
+    if (STEPS[p]?.key === "conn" && (isManual || !form.downloadMode)) p -= 1;
     gotoStep(Math.max(p, 0));
   };
 
-  // file analysis simulation
+  // The system reads the sample on its own; nothing it finds is typed into the form (no AI pre-fill).
   const onPickFile = (name) => {
-    setFile({ sampleFileName: name });
+    setFile({ sampleFileName: name, detected: {}, edited: {} });
     setAnalysing(true); setShowPreview(false);
     setTimeout(() => {
-      const d = detectFor(name);
-      if (!d) { setAnalysing(false); setShowPreview(false); toast.error("Could not analyse this file — please use one of the demo files"); return; }
-      setFile({
-        fileType: d.detect.fileType, separator: d.detect.separator || "",
-        startRow: d.standard ? "" : String(d.detect.startRow), startColumn: d.standard ? "" : String(d.detect.startColumn),
-        detected: d.standard ? { fileType: true } : { fileType: true, separator: !!d.detect.separator, startRow: true, startColumn: true }, edited: {},
-      });
-      setAnalysing(false); setShowPreview(true);
-      toast.success(d.standard ? `Recognised as ${d.detect.fileType} — the pre-built parser reads it, no column mapping needed` : "Sample analysed — file type, separator, start row and column filled in");
+      setAnalysing(false);
+      if (!systemRead(name)) { setShowPreview(false); toast.error("Could not read this file. Please use one of the demo files."); return; }
+      setShowPreview(true);
+      toast.success("Statement read. Every value you enter is now checked against it.");
     }, 850);
   };
+  // The bank's default setup (super admin): its values cascade; a field is editable only if opened for this person.
+  const def = defaultFor(collections.bank_defaults, form.bankName);
+  const editable = (k) => !def || canEditDefaultField(def, personaUser.id, k, personaUser.roles || []);
+  const ownValue = (k) => setForm((f) => ({ ...f, ownValues: [...new Set([...(f.ownValues || []), k])] }));
+  React.useEffect(() => { if (def && !isView) setForm((f) => withDefaults(f, def)); }, [def?.id, def?.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  // SFTP details typed once on the account's Manual setup are copied into its Auto, API and Email setups.
+  const manual = manualSetupFor(collections.bank_config, form, "bank_config");
+  React.useEffect(() => {
+    if (!manual || isView || form.downloadMode === "manual" || form.sftpFrom?.id === manual.id) return;
+    setForm((f) => ({ ...f, fileConfig: { ...f.fileConfig, uploadPath: manual.fileConfig?.uploadPath || f.fileConfig.uploadPath, fileNamePattern: f.fileConfig.fileNamePattern || manual.fileConfig?.fileNamePattern || "" }, sftpFrom: { id: manual.id, label: `${manual.bankName} ·${(manual.accountNumber || "").slice(-4)} · Manual (SFTP)`, how: "sftp" } }));
+  }, [manual?.id, form.downloadMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sys = systemRead(form.fileConfig.sampleFileName);
+  const detected = form.fileConfig.sampleFileName ? detectAccountInSample(form.fileConfig.sampleFileName) : null;
+  const acctChecks = form.fileConfig.sampleFileName ? accountChecks(form, detected) : [];
+  const checks = form.fileConfig.sampleFileName ? fileChecks(form.fileConfig, sys, fileKeys(form.fileConfig.fileType), def) : [];
+  const prompts = processingPrompts(form.processing, sys);
+  const fbState = fallbackState(form, "bank_config", collections.bank_config);
+  // Every warning is remembered, so the field is typed again on submit.
+  const warnKeys = [...acctChecks, ...checks].filter((c) => c.status === "mismatch").map((c) => c.key).join(",");
+  React.useEffect(() => { if (warnKeys) setWarned((w) => new Set([...w, ...warnKeys.split(",")])); }, [warnKeys]);
+  const stepMismatches = (k) => (k === "bank" ? acctChecks : k === "file" ? checks : []).filter((c) => c.status === "mismatch").map((c) => c.key).concat(k === "proc" ? prompts.map((x) => x.key) : []);
 
   const validate = () => {
     const e = {}; const es = {};
+    if (!form.downloadMode) { e.downloadMode = "Pick how the file reaches CAMS"; es[0] = true; }
     if (!form.bankName) { e.bankName = "Select a bank"; es[1] = true; }
+    if (form.copiedFrom?.how === "copy" && form.accountNumber && form.accountNumber === get("bank_config", form.copiedFrom.id)?.accountNumber) { e.accountNumber = "Pick the new account. Copy to another account needs a different account number"; es[1] = true; }
+    const dup = form.accountNumber && form.downloadMode ? duplicateSetup(collections.bank_config, form, "bank_config") : null;
+    if (dup) { e.duplicate = `This account already has a ${BANK_MODES[form.downloadMode]?.label} setup${dup.formatName ? ` (${dup.formatName})` : ""}. Use another channel, or give this one a different format name`; es[form.copiedFrom?.how === "channel" ? 0 : 1] = true; }
     if (!form.processing.bulkUpload && !form.accountNumber) { e.accountNumber = "Select an account"; es[1] = true; }
     const c = form.connection, fc = form.fileConfig, p = form.processing;
     if (form.maskedPattern && !/^[X*]+\d{2,}$/i.test(form.maskedPattern.trim())) { e.maskedPattern = "Masked pattern must look like XXXXXX1234 (X or * then the visible digits)"; es[1] = true; }
@@ -144,6 +190,7 @@ export default function BankConfigWizard() {
         if (!c.loginId) { e.loginId = "Login ID required"; es[2] = true; }
         if (!c.passwordSet && !c._newPassword) { e.password = "Password required"; es[2] = true; }
         else if (c._newPassword && c._newPassword !== c._confirmPassword) { e.password = "The Password and Re-enter Password fields do not match. Please enter matching values and try again."; es[2] = true; }
+        const sp2 = scheduleProblems(c.schedule); if (sp2.length) { e.schedule = sp2[0]; es[2] = true; }
       }
     }
     if (!fc.fileType) { e.fileType = "File type required"; es[3] = true; }
@@ -156,6 +203,11 @@ export default function BankConfigWizard() {
     if (fc.fileNamePattern && testRegex(fc.fileNamePattern) === false) { e.fileNamePattern = "File name pattern is not a valid pattern"; es[3] = true; }
     if (p.reconciliationType === "Liability" && !p.liabilityCategory) { e.liabilityCategory = "Pick the liability type"; es[4] = true; }
     if (p.runningBalanceCleanup && !p.cleanupChars.trim()) { e.cleanupChars = "Enter the character(s) to remove, or switch cleanup off"; es[4] = true; }
+    if (!fc.sampleFileName) { e.sample = "Add a sample statement. Every value is checked against it"; es[1] = true; }
+    // A warning must be resolved: there is no keeping a value that disagrees with the sample or the bank default.
+    acctChecks.filter((c) => c.status === "mismatch").forEach((c) => { e["mm_" + c.key] = `${c.label} does not match the sample. Fix it to send`; es[1] = true; });
+    checks.filter((c) => c.status === "mismatch").forEach((c) => { e["mm_" + c.key] = `${DEFAULT_LABEL[c.key] || c.key} ${(c.against || []).includes("default") && !(c.against || []).includes("sample") ? `differs from the ${form.bankName} default` : "does not match the sample"}. Fix it to send`; es[3] = true; });
+    prompts.forEach((x) => { e["pr_" + x.key] = `${DEFAULT_LABEL[x.key]}: the sample disagrees. Fix it to send`; es[4] = true; });
     return { e, es };
   };
 
@@ -176,8 +228,15 @@ export default function BankConfigWizard() {
     nav("/bank-setup?status=draft");
   };
 
-  const doSubmitConfirmed = () => {
-    submit("bank_config", persist(form), label);
+  // Fields the person typed or picked themselves that showed a warning (cascaded values are not typed, so not re-entered).
+  const dualFields = [...warned].filter((k) => k === "accountNumber" || k === "maskedPattern" || (DEFAULT_LABEL[k] && editable(k))).map((k) => ({
+    key: k, label: k === "accountNumber" ? "Account number" : k === "maskedPattern" ? "Masked account number" : DEFAULT_LABEL[k],
+    value: k === "accountNumber" ? form.accountNumber : k === "maskedPattern" ? form.maskedPattern : form.fileConfig[k] ?? form.processing[k],
+  }));
+  const askSubmit = () => (dualFields.length ? setDualOpen(true) : setSubmitShow(true));
+  const doSubmitConfirmed = (reentered) => {
+    submit("bank_config", persist({ ...form, reentered: reentered || [], fallbackMissing: fbState === "incomplete" }), label);
+    setDualOpen(false);
     setSubmitShow(false);
     setSent(true);
     window.scrollTo(0, 0);
@@ -193,7 +252,8 @@ export default function BankConfigWizard() {
   const ctx = { bankName: form.bankName };
   const A = (key, value, apply) => af(key, value, apply, ctx);
 
-  const fillBank = () => { const b = pick(BANKS); const a = pick(accountsFor(b.name)); set({ bankName: b.name, bankCode: b.code, accountNumber: a.accountNumber, schemeCode: a.schemeCode, assetClass: a.assetClass, schemeName: a.schemeName }); return b.name; };
+  const bankChoices = BANKS.filter((b) => banksWithDefault(collections.bank_defaults).includes(b.name));
+  const fillBank = () => { const b = pick(bankChoices); const a = pick(accountsFor(b.name)); set({ bankName: b.name, bankCode: b.code, accountNumber: a.accountNumber, schemeCode: a.schemeCode, assetClass: a.assetClass, schemeName: a.schemeName }); return b.name; };
   const fillConn = (bn, dm) => { const c = { bankName: bn }; const pw = mockValue("password"); setConn(dm === "email"
     ? { subjectPattern: mockValue("subjectPattern", c), sender: mockValue("sender", c), receiver: mockValue("receiver", c) }
     : { url: mockValue("url", c), path: mockValue("path", c), corporateId: mockValue("corporateId"), loginId: mockValue("loginId"), _newPassword: pw, _confirmPassword: pw }); setReplacingCred(true); };
@@ -215,13 +275,13 @@ export default function BankConfigWizard() {
   const procRow = ([k, t, h]) => (
     <React.Fragment key={k}>
                     <div className="toggle-row">
-                      <div className="tr-txt"><b>{t}</b><span>{h}</span></div>
-                      <div className="sw-wrap"><Toggle say checked={form.processing[k]} disabled={isView} onChange={(v) => setProc({ [k]: v })} id={"toggle-" + k} /></div>
+                      <div className="tr-txt"><b>{t}{DEFAULT_LABEL[k] && def && !editable(k) && <span className="dv-tag"> {form.bankName} default</span>}</b><span>{h}</span></div>
+                      <div className="sw-wrap"><Toggle say checked={form.processing[k]} disabled={isView || (DEFAULT_LABEL[k] && def && !editable(k))} onChange={(v) => { setProc({ [k]: v }); if (DEFAULT_LABEL[k]) ownValue(k); }} id={"toggle-" + k} /></div>
                     </div>
                     {k === "runningBalanceCleanup" && form.processing.runningBalanceCleanup && (
                       <div className="toggle-sub" data-testid="cleanup-chars">
                         <label className="field-label">Character(s) to remove from the start or end of the balance</label>
-                        <input className={"input tnum" + (errors.cleanupChars ? " invalid" : "")} style={{ maxWidth: 220 }} value={form.processing.cleanupChars} disabled={isView} placeholder="e.g. C, Cr, Dr" onChange={(e) => setProc({ cleanupChars: e.target.value })} data-testid="field-cleanup-chars" />
+                        <input className={"input tnum" + (errors.cleanupChars ? " invalid" : "")} style={{ maxWidth: 220 }} value={form.processing.cleanupChars} disabled={isView || (def && !editable("cleanupChars"))} placeholder="e.g. C, Cr, Dr" onChange={(e) => setProc({ cleanupChars: e.target.value })} data-testid="field-cleanup-chars" />
                         <span className="muted">{form.processing.cleanupChars ? <>Example: <span className="tnum">{form.processing.cleanupChars.split(",")[0].trim()}12345</span> is read as <span className="tnum">12345</span></> : "Example: C12345 with “C” is read as 12345"}</span>
                         {errors.cleanupChars && <span className="field-error">{errors.cleanupChars}</span>}
                       </div>
@@ -231,6 +291,7 @@ export default function BankConfigWizard() {
 
   if (sent) return (
     <SentScreen what="The bank statement setup for" name={label} edited={!!form.baseline} listPath="/bank-setup" listLabel="Back to bank statements"
+      extra={fbState === "incomplete" ? <div className="sent-fallback" data-testid="sent-fallback"><b>This account still needs its manual fallback.</b><span>Until a Manual (SFTP) setup exists, it is flagged on the dashboard and to your functional manager.</span><button className="btn btn-primary" onClick={() => { const d = { ...defaults(), downloadMode: "manual", bankName: form.bankName, bankCode: form.bankCode, accountNumber: form.accountNumber, schemeCode: form.schemeCode, schemeName: form.schemeName, assetClass: form.assetClass }; savedRef.current = d; setForm(d); setWarned(new Set()); setStep(1); setMaxReached(1); setShowPreview(false); setSubmitShow(false); setSent(false); nav(`/bank-setup/new?mode=manual&bank=${encodeURIComponent(form.bankName)}&account=${form.accountNumber}`); }} data-testid="sent-fallback-go">Set up the Manual (SFTP) fallback now</button></div> : null}
       anotherLabel="Set up another account" onAnother={() => { const d = defaults(); savedRef.current = d; setForm(d); setStep(0); setMaxReached(0); setShowPreview(false); setSubmitShow(false); setSent(false); nav("/bank-setup/new"); }} />
   );
 
@@ -239,7 +300,7 @@ export default function BankConfigWizard() {
       <div className="page-head">
         <div>
           <button className="link" onClick={() => nav("/bank-setup")} data-testid="wizard-back-list"><ArrowLeft size={14} style={{ verticalAlign: -2 }} /> Back to list</button>
-          <h1 style={{ marginTop: 6 }}>{isView ? "View" : mode === "copy" ? "Copy" : mode === "edit" ? "Edit" : "New"} bank statement setup</h1>
+          <h1 style={{ marginTop: 6 }}>{isView ? "View bank statement setup" : mode === "copy" ? "Copy to another account" : mode === "channel" ? "Add a channel for this account" : mode === "edit" ? "Edit bank statement setup" : "New bank statement setup"}</h1>
         </div>
       </div>
 
@@ -251,6 +312,7 @@ export default function BankConfigWizard() {
               <h4>Rejected by {form.rejection.by}</h4>
               <div className="meta">on {formatDate(form.rejection.date)}</div>
               <p>{form.rejection.comment}</p>
+              {form.fieldFlags && <ul className="fv-flags" data-testid="field-flags">{Object.values(form.fieldFlags).map((x) => <li key={x.label}><b>{x.label}:</b> {x.comment}</li>)}</ul>}
             </div>
           </div>
         )}
@@ -264,8 +326,9 @@ export default function BankConfigWizard() {
             <>
               <div className="step-title">Choose Download Mode</div>
               <p className="step-desc">How should statements for this account be collected?</p>
+              <CopiedNote from={form.copiedFrom} />
               <div className="mode-cards">
-                {Object.entries(BANK_MODES).map(([k, m]) => (
+                {Object.entries(BANK_MODES).filter(([k]) => !(form.copiedFrom?.how === "channel" && k === form.copiedFrom.mode)).map(([k, m]) => (
                   <button key={k} className={"mode-card" + (form.downloadMode === k ? " on" : "")} disabled={isView}
                     data-testid={"mode-" + k} onClick={() => set({ downloadMode: k })}>
                     <div className="mc-ico"><m.icon size={20} /></div>
@@ -273,34 +336,42 @@ export default function BankConfigWizard() {
                   </button>
                 ))}
               </div>
+              {errors.downloadMode && <span className="field-error">{errors.downloadMode}</span>}
+              {errors.duplicate && reviewDupStep(form) === 0 && <span className="field-error">{errors.duplicate}</span>}
+              {form.downloadMode && <FallbackPanel state={form.accountNumber ? fbState : needsFallback(form, "bank_config") ? "pending" : "na"} manual={manual} modeLabel={BANK_MODES[form.downloadMode]?.label} />}
+              {form.downloadMode && needsFallback(form, "bank_config") && !form.accountNumber && <p className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>Once you pick the account, the system checks whether it already has a Manual (SFTP) setup.</p>}
             </>
           )}
 
-          {/* STEP 2 */}
+          {/* STEP 2 — bank, account and the sample statement. The system reads the sample right away. */}
           {STEPS[step].key === "bank" && (
             <>
-              <div className="step-title">Bank Information</div>
-              <p className="step-desc">Select the bank and collection account from the Bank Master.</p>
+              <div className="step-title">Bank and sample statement</div>
+              <p className="step-desc">Pick the bank and the account, then add one real, recent statement from this account. The system reads it first; every value you enter after this is checked against it.</p>
               <div className="form-grid">
                 <div className="field">
                   <label className="field-label">Bank Name</label>
-                  <select className={"select" + (errors.bankName ? " invalid" : "")} value={form.bankName} disabled={isView} data-testid="field-bank-name"
-                    onFocus={() => { if (!form.bankName) fillBank(); }}
-                    onChange={(e) => { const b = BANKS.find((x) => x.name === e.target.value); set({ bankName: e.target.value, bankCode: b?.code || "", accountNumber: "", schemeCode: "", assetClass: "", schemeName: "" }); }}>
-                    <option value="">Search &amp; select bank…</option>
-                    {BANKS.map((b) => <option key={b.code} value={b.name}>{b.name}</option>)}
+                  <select className={"select" + (errors.bankName ? " invalid" : "")} value={form.bankName} disabled={isView || form.copiedFrom?.how === "channel"} data-testid="field-bank-name"
+                    onChange={(e) => { const b = BANKS.find((x) => x.name === e.target.value); set({ bankName: e.target.value, bankCode: b?.code || "", accountNumber: "", schemeCode: "", assetClass: "", schemeName: "", ownValues: [] }); }}>
+                    <option value="">Select bank…</option>
+                    {bankChoices.map((b) => <option key={b.code} value={b.name}>{b.name}</option>)}
+                    {form.bankName && !bankChoices.some((b) => b.name === form.bankName) && <option value={form.bankName}>{form.bankName} (no default)</option>}
                   </select>
                   {errors.bankName && <span className="field-error">{errors.bankName}</span>}
+                  {acctChecks.filter((c) => c.key === "bankName").map((c) => <CheckBadge key={c.key} c={c} />)}
+                  <span className="muted" style={{ fontSize: 12 }}>Only banks the super admin has set up appear here. {BANKS.length - bankChoices.length} bank{BANKS.length - bankChoices.length === 1 ? " has" : "s have"} no default yet.</span>
                 </div>
                 <div className="field">
                   <label className="field-label">Account Number {form.processing.bulkUpload && <span style={{ color: "hsl(var(--muted))" }}>(optional)</span>}</label>
-                  <select className={"select tnum" + (errors.accountNumber ? " invalid" : "")} value={form.accountNumber} disabled={isView || !form.bankName} data-testid="field-account"
-                    onFocus={() => { if (!form.accountNumber && accounts.length) { const a = pick(accounts); set({ accountNumber: a.accountNumber, schemeCode: a.schemeCode, assetClass: a.assetClass, schemeName: a.schemeName }); } }}
-                    onChange={(e) => { const a = accountMeta(form.bankName, e.target.value); set({ accountNumber: e.target.value, schemeCode: a?.schemeCode || "", assetClass: a?.assetClass || "", schemeName: a?.schemeName || "" }); }}>
+                  <select className={"select tnum" + (errors.accountNumber ? " invalid" : "")} value={form.accountNumber} disabled={isView || !form.bankName || form.copiedFrom?.how === "channel"} data-testid="field-account"
+                    onChange={(e) => { const a = accountMeta(form.bankName, e.target.value); set({ accountNumber: e.target.value, schemeCode: a?.schemeCode || "", assetClass: a?.assetClass || "", schemeName: a?.schemeName || "", fallbackAsked: false }); }}>
                     <option value="">{form.processing.bulkUpload ? "Derived from file" : form.bankName ? "Select account…" : "Select a bank first"}</option>
-                    {accounts.map((a) => <option key={a.accountNumber} value={a.accountNumber}>{maskAccount(a.accountNumber)} — {a.schemeName}</option>)}
+                    {accounts.map((a) => <option key={a.accountNumber} value={a.accountNumber}>{maskAccount(a.accountNumber)} — {subFundOf(a.schemeName)}</option>)}
                   </select>
                   {errors.accountNumber && <span className="field-error">{errors.accountNumber}</span>}
+                  {errors.duplicate && reviewDupStep(form) === 1 && <span className="field-error">{errors.duplicate}</span>}
+                  {acctChecks.filter((c) => c.key === "accountNumber").map((c) => <CheckBadge key={c.key} c={c} />)}
+                  {form.copiedFrom?.how === "channel" && <span className="muted" style={{ fontSize: 12 }}>Kept from the setup you added a channel to.</span>}
                 </div>
                 <div className="field full">
                   <label className="field-label">Account Type</label>
@@ -312,17 +383,29 @@ export default function BankConfigWizard() {
                     ))}
                   </div>
                 </div>
-                <div className="field"><label className="field-label">Scheme Code</label><input className="input tnum" readOnly value={form.schemeCode} placeholder="Auto-filled" data-testid="field-scheme-code" /></div>
-                <div className="field"><label className="field-label">Asset Class</label><input className="input" readOnly value={form.assetClass} placeholder="Auto-filled" data-testid="field-asset-class" /></div>
+                <div className="field">
+                  <label className="field-label">Sub-fund</label>
+                  <input className="input" readOnly value={subFundOf(form.schemeName)} placeholder="From the scheme-bank master" data-testid="field-sub-fund" />
+                  <span className="muted" style={{ fontSize: 12 }}>From the scheme-bank master. Direct, growth and dividend plans share this deployment.</span>
+                </div>
+                <div className="field"><label className="field-label">Asset Class</label><input className="input" readOnly value={form.assetClass} placeholder="From the scheme-bank master" data-testid="field-asset-class" /></div>
                 <div className="field full">
                   <label className="field-label">Masked Account Number <span className="muted">(optional)</span></label>
                   <input className={"input tnum" + (errors.maskedPattern ? " invalid" : "")} value={form.maskedPattern} disabled={isView} placeholder="Type it exactly as the bank prints it, e.g. XXXXXX4512" data-testid="field-masked"
                     onChange={(e) => set({ maskedPattern: e.target.value.toUpperCase() })} />
                   <MaskedCheck pattern={form.maskedPattern} account={form.accountNumber} />
                   {errors.maskedPattern && <span className="field-error">{errors.maskedPattern}</span>}
+                  {acctChecks.filter((c) => c.key === "maskedPattern").map((c) => <CheckBadge key={c.key} c={c} />)}
                 </div>
               </div>
               {form.processing.bulkUpload && <div style={{ marginTop: 16 }}><Note kind="info">Bulk Upload is ON — Account Number is optional and will be <b>derived from file</b>.</Note></div>}
+
+              <div className="section-title">Sample statement</div>
+              <FileDropZone fileName={form.fileConfig.sampleFileName} onPick={onPickFile} onClear={() => { setFile({ sampleFileName: null, detected: {}, edited: {}, overrides: {} }); setShowPreview(false); }} hint="Drop one real, recent statement from this account. The system reads it before you go on." />
+              {errors.sample && <span className="field-error">{errors.sample}</span>}
+              {analysing && <div className="analysing" data-testid="analysing"><div className="spinner" /><div><b>Reading the statement…</b><div style={{ fontSize: 12, color: "hsl(var(--muted))" }}>Bank and account, file type, separator, start row and column, date order, balance column</div></div></div>}
+              {!analysing && form.fileConfig.sampleFileName && sys && <AiReadPanel sys={sys} detected={detected} />}
+              {!analysing && detectFor(form.fileConfig.sampleFileName)?.mismatch && <div style={{ marginTop: 12 }}><Note kind="warn">The file's name and its content disagree about what kind of file it is. Check you picked the right file.</Note></div>}
             </>
           )}
 
@@ -330,7 +413,7 @@ export default function BankConfigWizard() {
           {STEPS[step].key === "conn" && (
             <>
               <div className="step-title">Connection Details</div>
-              <p className="step-desc">{BANK_MODES[form.downloadMode].label} — {form.downloadMode === "email" ? "which emails to pick up and what to do with the rest." : "how to reach the bank, and when to pull."}</p>
+              <p className="step-desc">{BANK_MODES[form.downloadMode]?.label} — {form.downloadMode === "email" ? "which emails to pick up and what to do with the rest." : "how to reach the bank, and when to pull."}</p>
               {form.downloadMode === "email" ? (
                 <EmailRules form={form} setConn={setConn} errors={errors} isView={isView} A={A} />
               ) : (
@@ -367,10 +450,9 @@ export default function BankConfigWizard() {
 
           {/* STEP 4 */}
           {STEPS[step].key === "file" && (
-            <FileStep form={form} setFile={setFile} markEdited={markEdited} errors={errors} isView={isView} A={A}
+            <FileStep form={form} setFile={setFile} markEdited={markEdited} errors={errors} isView={isView} checks={checks} def={def} editable={editable} ownValue={ownValue} onGoSample={() => gotoStep(1)}
               onFormatName={(v) => set({ formatName: v })} sameBank={(collections.bank_config || []).filter((c) => c.bankName === form.bankName && c.id !== form.id && c.accountNumber === form.accountNumber).length}
-              onUseDetected={(d) => { const a = accountMeta(d.bankName, d.accountNumber); set({ bankName: d.bankName, bankCode: d.bankCode, accountNumber: d.accountNumber, schemeCode: a?.schemeCode || "", assetClass: a?.assetClass || "", schemeName: a?.schemeName || "" }); toast.success(`Bank and account filled from the sample: ${d.bankName} ·${d.accountNumber.slice(-4)}`); }}
-              analysing={analysing} showPreview={showPreview} onPickFile={onPickFile} onClear={() => { setFile({ sampleFileName: null, detected: {}, edited: {} }); setShowPreview(false); }} />
+              analysing={analysing} showPreview={showPreview} />
           )}
 
           {/* STEP 5 */}
@@ -386,6 +468,13 @@ export default function BankConfigWizard() {
                   ["computeRunningBalance", "Work out the running balance", "Only for banks whose file has no closing balance. The balance is worked out from the transactions and is marked as not verified by the bank."],
                   ["runningBalanceCleanup", "Clean the balance text", "Remove letters such as Cr or Dr from the start or end of the balance before it is read."],
                 ].map(procRow)}
+                {prompts.map((x) => (
+                  <div key={x.key} className="sc-badge mismatch" data-testid="proc-prompt">
+                    <span className="sc-line"><AlertTriangle size={13} />{x.text}</span>
+                    <span className="sc-where">{def && !editable(x.key) ? <>This switch comes from the {form.bankName} default. If this account's file really differs, ask the super admin to change the default.</> : "Change the switch to go on."}</span>
+                  </div>
+                ))}
+                {!form.fileConfig.sampleFileName && <p className="muted" style={{ fontSize: 12.5, margin: "6px 0 0" }}>Add a sample statement in Bank &amp; Sample so these switches can be checked against it.</p>}
                 <div className="toggle-row" data-testid="balance-always-on">
                   <div className="tr-txt"><b>Closing balance check</b><span>Every row is checked: opening balance ± each credit/debit must equal the bank's closing balance, and today's opening must equal yesterday's closing. If the bank's balance is wrong, ask the bank for a corrected statement; manual fixes only per the AMC's protocol.</span></div>
                   <div className="sw-wrap"><span className="chip chip-previous"><ShieldCheck size={11} /> Always on</span></div>
@@ -421,7 +510,7 @@ export default function BankConfigWizard() {
 
           {/* STEP 6 */}
           {STEPS[step].key === "review" && (
-            <ReviewSummary form={form} onEdit={gotoStep} isManual={isManual} val={reviewVal} />
+            <ReviewSummary form={form} onEdit={gotoStep} isManual={isManual} val={reviewVal} checks={[...acctChecks, ...checks]} prompts={prompts} fbState={fbState} manual={manual} def={def} dualCount={dualFields.length} />
           )}
         </div>
 
@@ -433,7 +522,7 @@ export default function BankConfigWizard() {
             <button className="btn btn-outline" onClick={doSaveDraft} data-testid="btn-save-draft"><Save size={15} /> Save as Draft</button>
             {STEPS[step].key !== "review"
               ? <button className="btn btn-primary" onClick={next} data-testid="btn-next">Next <ArrowRight size={15} /></button>
-              : <button className="btn btn-success" onClick={() => setSubmitShow(true)} disabled={hasIssues} data-testid="btn-submit-approval"><Send size={15} /> Send for approval</button>}
+              : <button className="btn btn-success" onClick={askSubmit} disabled={hasIssues} data-testid="btn-submit-approval"><Send size={15} /> Send for approval</button>}
           </div>
         )}
         {isView && (
@@ -446,7 +535,12 @@ export default function BankConfigWizard() {
           message="Are you sure you want to reset? All unsaved changes will be discarded and the last saved state restored."
           onConfirm={doReset} onClose={() => setConfirmReset(false)} />
       )}
-      {submitShow && <SubmitDialog onCancel={() => setSubmitShow(false)} onConfirm={doSubmitConfirmed} />}
+      {submitShow && <SubmitDialog onCancel={() => setSubmitShow(false)} onConfirm={() => doSubmitConfirmed([])} />}
+      {dualOpen && <DualEntryModal fields={dualFields} onCancel={() => setDualOpen(false)} onConfirm={(keys) => doSubmitConfirmed(keys)} />}
+      {fallbackPop && <FallbackPopup modeLabel={BANK_MODES[form.downloadMode]?.label} account={`${form.bankName} ${maskAccount(form.accountNumber)}`}
+        onPlan={() => { set({ fallbackAsked: true, fallbackPlanned: true }); setFallbackPop(false); setTimeout(() => next(true), 0); }}
+        onLater={() => { set({ fallbackAsked: true, fallbackPlanned: false }); setFallbackPop(false); setTimeout(() => next(true), 0); }}
+        onClose={() => setFallbackPop(false)} />}
     </div>
   );
 }
@@ -479,10 +573,19 @@ function Section({ title, editStep, onEdit, invalid, warnMsgs, children }) {
   );
 }
 
-function KV({ k, v, testid }) {
+/**
+ * Review colour rule (1 Dec), the same on every setup review:
+ * - ink (black): a value as entered;  - accent bar + "Critical": a field that decides how the file or the money is read;
+ * - green: a check that passed;  - amber: something to fix or decide before sending;  - red: blocked, cannot be sent.
+ * No other colour carries meaning. Switches that are off and optional fields left empty are not shown.
+ */
+const CRITICAL = ["Mode", "Account Number", "File Type", "Separator", "Start Row", "Start Column", "Variant type", "Reconciliation Type", "Direct Match", "Newest transaction first", "Clean the balance text", "Several accounts in one file", "Work out the running balance"];
+function KV({ k, v, testid, optional }) {
+  if (optional && !v && v !== 0) return null;
+  const crit = CRITICAL.includes(k);
   return (
-    <div className="kv" data-testid={testid || ("kv-" + k.toLowerCase().replace(/\s+/g, "-"))}>
-      <span className="kv-k">{k}</span>
+    <div className={"kv" + (crit ? " critical" : "")} data-testid={testid || ("kv-" + k.toLowerCase().replace(/\s+/g, "-"))}>
+      <span className="kv-k">{k}{crit && <em className="kv-crit">Critical</em>}</span>
       <span className="kv-v">{v || v === 0 ? v : "—"}</span>
     </div>
   );
@@ -492,11 +595,11 @@ function Stat({ on }) {
   return <span className={"chip-stat " + (on ? "on" : "off")}>{on ? <><Check size={11} /> On</> : "Off"}</span>;
 }
 
-function ReviewSummary({ form, onEdit, isManual, val }) {
+function ReviewSummary({ form, onEdit, isManual, val, checks, prompts, fbState, manual, def, dualCount }) {
   const fc = form.fileConfig;
   const p = form.processing;
   const c = form.connection;
-  const fieldStep = { bankName: 1, accountNumber: 1, maskedPattern: 1, subjectPattern: 2, sender: 2, receiver: 2, zipPassword: 2, url: 2, corporateId: 2, loginId: 2, password: 2, fileType: 3, separator: 3, startRow: 3, startColumn: 3, uploadPath: 3, fileNamePattern: 3, cleanupChars: 4 };
+  const fieldStep = { schedule: 2, downloadMode: 0, sample: 1, mm_bankName: 1, mm_accountNumber: 1, mm_maskedPattern: 1, duplicate: reviewDupStep(form), mm_fileType: 3, mm_separator: 3, mm_startRow: 3, mm_startColumn: 3, pr_descendingOrder: 4, pr_runningBalanceCleanup: 4, bankName: 1, accountNumber: 1, maskedPattern: 1, subjectPattern: 2, sender: 2, receiver: 2, zipPassword: 2, url: 2, corporateId: 2, loginId: 2, password: 2, fileType: 3, separator: 3, startRow: 3, startColumn: 3, uploadPath: 3, fileNamePattern: 3, cleanupChars: 4 };
   const issues = Object.entries(val.e).map(([field, msg]) => ({ field, msg, step: fieldStep[field] ?? 1 }));
   const hasIssues = issues.length > 0;
   const msgsFor = (step) => issues.filter((i) => i.step === step).map((i) => i.msg);
@@ -527,43 +630,57 @@ function ReviewSummary({ form, onEdit, isManual, val }) {
           </div>
         )}
 
+        <CopiedNote from={form.copiedFrom} />
         <ChangesCard base={form.baseline} cur={form} />
+        <div className="sc-review" data-testid="review-checks">
+          <h4>Checked against the sample{form.fileConfig.sampleFileName ? ` (${form.fileConfig.sampleFileName})` : ""}</h4>
+          {checks.length === 0 && <p className="muted">No sample yet.</p>}
+          {checks.map((c) => <CheckBadge key={c.key} c={c} compact bankName={form.bankName} />)}
+          {prompts.map((x) => <div key={x.key} className="sc-badge mismatch"><span className="sc-line"><AlertTriangle size={13} /><b>{x.key === "descendingOrder" ? "Newest transaction first" : "Clean the balance text"}</b> The sample disagrees.</span></div>)}
+          {def && <div className="sc-badge match"><span className="sc-line"><Check size={13} /><b>{form.bankName} default</b> Version {def.version}, set by {def.updatedBy}. File type, separator, start row and column and the reading switches come from it.</span></div>}
+          {dualCount > 0 && <div className="sc-badge unverified"><span className="sc-line"><Pencil size={13} />{dualCount} field{dualCount > 1 ? "s" : ""} showed a warning earlier. You will type {dualCount > 1 ? "them" : "it"} again when you send.</span></div>}
+        </div>
+        <FallbackPanel compact state={fbState} manual={manual} modeLabel={BANK_MODES[form.downloadMode]?.label} />
         {(form.remarks || []).length > 0 && <div className="rev-issues" style={{ borderColor: "rgba(57,208,255,.35)" }}><div className="ri-title">Authoriser remarks</div><ul>{form.remarks.map((r, i) => <li key={i}><b>{r.by}</b>: {r.text}</li>)}</ul></div>}
 
+        <div className="rev-legend" data-testid="review-legend"><span><i className="crit" />Critical: decides how the file or money is read</span><span><i className="ok" />Checked and agrees</span><span><i className="warn" />Fix or decide before sending</span><span><i className="bad" />Blocked</span><span className="muted">Switches that are off are not listed.</span></div>
         <Section title="Processing mode & connection" editStep={isManual ? 0 : 2} onEdit={onEdit} invalid={!!val.es[2]} warnMsgs={msgsFor(2)}>
-          <KV k="Mode" v={BANK_MODES[form.downloadMode].label} />
+          <KV k="Mode" v={BANK_MODES[form.downloadMode]?.label} />
           {form.downloadMode === "email" && (<><KV k="Sender" v={c.sender} /><KV k="Receiver" v={c.receiver} /><KV k="Subject pattern" v={c.subjectPattern} /><KV k="Attachment name" v={c.attachmentPattern || "Any name"} /><KV k="Accepted attachments" v={attachmentTypesFor(fc.fileType, c.zipOption).join(" ") || "—"} /><KV k="Not matching" v="Rejected and logged for review" /></>)}
-          {["auto", "api"].includes(form.downloadMode) && (<><KV k="URL" v={c.url} /><KV k="Corporate ID" v={c.corporateId} /><KV k="Login ID" v={c.loginId} /><KV k="Credential" v={c.passwordSet || c._newPassword ? "Set ✓ (vault)" : "Not set"} /><KV k="Schedule" v={scheduleText(c.schedule)} /><KV k="Connection test" v={c.tested ? (c.tested.ok ? "Passed ✓" : "Failed") : "Not run"} /></>)}
+          {["auto", "api"].includes(form.downloadMode) && (<><KV k="URL" v={c.url} /><KV k="Corporate ID" v={c.corporateId} optional /><KV k="Login ID" v={c.loginId} /><KV k="Credential" v={c.passwordSet || c._newPassword ? "Set ✓ (vault)" : "Not set"} /><KV k="Schedule" v={scheduleText(c.schedule)} /><KV k="Connection test" v={c.tested ? (c.tested.ok ? "Passed ✓" : "Failed") : "Not run"} /></>)}
         </Section>
 
         <Section title="Bank Information" editStep={1} onEdit={onEdit} invalid={!!val.es[1]} warnMsgs={msgsFor(1)}>
           <KV k="Bank Name" v={form.bankName} />
           <KV k="Account Number" v={form.accountNumber ? acct : null} />
           <KV k="Scheme / Collection" v={form.schemeOrCollection} />
-          <KV k="Scheme Code" v={form.schemeCode} />
+          <KV k="Sub-fund" v={subFundOf(form.schemeName)} />
           <KV k="Asset Class" v={form.assetClass} />
-          <KV k="Masked pattern" v={form.maskedPattern} />
+          <KV k="Masked pattern" v={form.maskedPattern} optional />
         </Section>
 
         <Section title="File Configuration" editStep={3} onEdit={onEdit} invalid={!!val.es[3]} warnMsgs={msgsFor(3)}>
           <KV k="Sample File" v={<><FileText size={14} style={{ color: "hsl(var(--muted))" }} /> {fc.sampleFileName || "—"}</>} />
+          <KV k="Variant type" v={form.formatName} optional />
           <KV k="File Type" v={fc.fileType} />
           {!std && <KV k="Separator" v={isDelimited(fc.fileType) ? sepLabel(fc.separator) : "n/a"} />}
           {!std && <KV k="Start Row" v={fc.startRow} />}
           {!std && <KV k="Start Column" v={fc.startColumn} />}
-          <KV k="File Upload Path" v={fc.uploadPath} />
-          <KV k="File name pattern" v={fc.fileNamePattern} />
+          <KV k="File Upload Path" v={fc.uploadPath} optional />
+          <KV k="File name pattern" v={fc.fileNamePattern} optional />
         </Section>
 
         <Section title="Processing Options" editStep={4} onEdit={onEdit} invalid={!!val.es[4]} warnMsgs={msgsFor(4)}>
-          <KV k="Is Active" v={<Stat on={p.isActive} />} />
-          <KV k="Bulk Upload" v={<Stat on={p.bulkUpload} />} />
-          <KV k="Compute Running Balance" v={<Stat on={p.computeRunningBalance} />} />
-          <KV k="Validate Running Balance" v={<Stat on={p.validateRunningBalance} />} />
-          <KV k="Running Balance Cleanup" v={p.runningBalanceCleanup ? <span className="chip-stat on"><Check size={11} /> Remove “{p.cleanupChars}”</span> : <Stat on={false} />} />
-          <KV k="Direct Match" v={<Stat on={p.directMatch} />} />
-          <KV k="Descending Order" v={<Stat on={p.descendingOrder} />} />
-          <KV k="Reconciliation Type" v={<span className="chip-stat text">{p.reconciliationType}</span>} />
+          {/* Only switches that are on are listed; a switch that is off is not shown (1 Dec). */}
+          <KV k="Reconciliation Type" v={`${p.reconciliationType}${p.liabilityCategory ? ` · ${p.liabilityCategory}` : ""}`} />
+          {p.bulkUpload && <KV k="Several accounts in one file" v={<Stat on />} />}
+          {p.descendingOrder && <KV k="Newest transaction first" v={<Stat on />} />}
+          {p.runningBalanceCleanup && <KV k="Clean the balance text" v={<span className="chip-stat on"><Check size={11} /> Remove “{p.cleanupChars}”</span>} />}
+          {p.computeRunningBalance && <KV k="Work out the running balance" v={<Stat on />} />}
+          {p.directMatch && <KV k="Direct Match" v={<Stat on />} />}
+          <KV k="Closing balance check" v="Always on" />
+          <KV k="Download priority" v={form.priority === "high" ? "High" : "Normal"} />
+          <KV k="Active" v={p.isActive ? "Yes, once approved" : "No, saved but not used"} />
         </Section>
       </div>
     </div>
@@ -615,52 +732,77 @@ function EmailRules({ form, setConn, errors, isView, A }) {
   );
 }
 
-/** R2 + R4 — file layout (standard format or sample-detected custom file) and the SFTP drop folder. */
-function FileStep({ form, setFile, markEdited, errors, isView, A, analysing, showPreview, onPickFile, onClear, onUseDetected, onFormatName, sameBank }) {
+/** File layout: the bank's default values (read-only unless opened for this person), each checked against the sample. */
+function FileStep({ form, setFile, markEdited, errors, isView, analysing, showPreview, onFormatName, sameBank, checks, def, editable, ownValue, onGoSample }) {
   const fc = form.fileConfig;
   const std = isStandard(fc.fileType);
   const sample = detectFor(fc.sampleFileName);
   const preview = buildPreview(fc.sampleFileName);
   const bank = BANKS.find((b) => b.name === form.bankName);
-  const auto = (k) => fc.detected?.[k] && !fc.edited?.[k] ? <span className="chip chip-auto"><Sparkles size={10} /> Read from sample</span> : null;
+  const check = (k) => { const c = (checks || []).find((x) => x.key === k); return c && fc.sampleFileName && !analysing ? <CheckBadge c={c} locked={!editable(k)} bankName={form.bankName} /> : null; };
+  const edit = (k, v) => { setFile({ [k]: v }); markEdited(k); ownValue(k); };
   return (
     <>
       <div className="step-title">File Configuration</div>
-      <p className="step-desc">Drop one real statement. The system works out the layout; you check it. Standard bank formats need no mapping at all.</p>
-      <FileDropZone fileName={fc.sampleFileName} onPick={onPickFile} onClear={onClear} hint="Drop a sample statement — file type, separator, start row and column are filled in for you" />
-      <HowRead />
-      {!analysing && sample && <DetectedAccount sample={fc.sampleFileName} form={form} onUse={onUseDetected} isView={isView} />}
-      {sample?.mismatch && showPreview && <div style={{ marginTop: 14 }}><Note kind="warn">File extension says <b>XLS</b> but content looks like <b>HTML/CSV</b> — settings pre-filled from content.</Note></div>}
-      {analysing && <div className="analysing" data-testid="analysing"><div className="spinner" /><div><b>Analysing file…</b><div style={{ fontSize: 12, color: "hsl(var(--muted))" }}>Checking for a standard format, then header row, separator and column layout</div></div></div>}
+      <p className="step-desc">{def ? <>These come from the <b>{form.bankName}</b> default set up by the super admin, so you don't enter them. Each is checked against your sample. {(def.editableFields || []).some(editable) ? "The super admin has opened some of them for you to change." : ""}</> : "Enter the file settings. Each is checked against your sample."}</p>
+      {!fc.sampleFileName && <Note kind="warn">No sample statement yet. <button className="link" onClick={onGoSample}>Add it in Bank &amp; Sample</button> so these can be checked.</Note>}
+      {sample?.mismatch && showPreview && <div style={{ marginTop: 14 }}><Note kind="warn">The file's name and its content disagree about what kind of file it is. Open it and check before you go on.</Note></div>}
 
       {!analysing && (
         <div className="form-grid" style={{ marginTop: 18 }}>
           <div className="field full">
-            <label className="field-label">Format name <span className="muted">(optional — when a bank sends more than one layout)</span></label>
-            <input className="input" value={form.formatName} disabled={isView} onChange={(e) => onFormatName(e.target.value)} placeholder="e.g. Morning (10 columns) or EOD (12 columns)" data-testid="field-format-name" />
-            {sameBank > 0 && <span className="muted" style={{ fontSize: 12 }}>{form.bankName} already has {sameBank} other setup{sameBank > 1 ? "s" : ""}. Each incoming file is checked against every one and loaded with the setup whose layout matches; it errors only if none match.</span>}
+            <label className="field-label">Variant type <span className="muted">(which file this setup reads, when the bank sends more than one)</span></label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <select className="select" style={{ maxWidth: 280 }} value={VARIANTS.includes(form.formatName) || !form.formatName ? form.formatName : "__other"} disabled={isView} onChange={(e) => onFormatName(e.target.value === "__other" ? " " : e.target.value)} data-testid="field-variant">
+                <option value="">Only one file from this channel</option>
+                {VARIANTS.map((v) => <option key={v}>{v}</option>)}
+                <option value="__other">Other (type it)</option>
+              </select>
+              {form.formatName && !VARIANTS.includes(form.formatName) && <input className="input" style={{ maxWidth: 280 }} value={form.formatName.trim()} disabled={isView} onChange={(e) => onFormatName(e.target.value || " ")} placeholder="e.g. Morning file, 10 columns" data-testid="field-format-name" />}
+            </div>
+            {sameBank > 0 && <span className="muted" style={{ fontSize: 12 }}>{form.bankName} already has {sameBank} other setup{sameBank > 1 ? "s" : ""} for this account. Each incoming file is checked against every one and loaded with the setup whose variant and layout match; it errors only if none match.</span>}
           </div>
-          <div className="field">
-            <label className="field-label">File Type {auto("fileType")}</label>
-            <select className={"select" + (errors.fileType ? " invalid" : "")} value={fc.fileType} disabled={isView} data-testid="field-file-type" onChange={(e) => { setFile({ fileType: e.target.value }); markEdited("fileType"); }}>
-              <option value="">Select format…</option>
-              <optgroup label="Bank standard formats — no column mapping needed">{Object.entries(STANDARD_FORMATS).map(([k, d]) => <option key={k} value={k}>{k} — {d.split(" — ")[1]}</option>)}</optgroup>
-              <optgroup label="Custom file — needs column mapping">{FILE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</optgroup>
-            </select>
-            {errors.fileType && <span className="field-error">{errors.fileType}</span>}
+          <div className="field-wrap">
+            <DefaultValue label="File Type" value={fc.fileType} def={def} editable={editable("fileType")}>
+              <div className="field">
+                <label className="field-label">File Type</label>
+                <select className={"select" + (errors.fileType ? " invalid" : "")} value={fc.fileType} disabled={isView} data-testid="field-file-type" onChange={(e) => edit("fileType", e.target.value)}>
+                  <option value="">Select format…</option>
+                  <optgroup label="Bank standard formats — no column mapping needed">{Object.entries(STANDARD_FORMATS).map(([k, d]) => <option key={k} value={k}>{k} — {d.split(" — ")[1]}</option>)}</optgroup>
+                  <optgroup label="Custom file — needs column mapping">{FILE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</optgroup>
+                </select>
+                {errors.fileType && <span className="field-error">{errors.fileType}</span>}
+              </div>
+            </DefaultValue>
+            {check("fileType")}
           </div>
           {!std && isDelimited(fc.fileType) && (
-            <div className="field">
-              <label className="field-label">File Separator {auto("separator")}</label>
-              <select className={"select" + (errors.separator ? " invalid" : "")} value={fc.separator} disabled={isView} data-testid="field-separator" onChange={(e) => { setFile({ separator: e.target.value }); markEdited("separator"); }}>
-                <option value="">Select…</option>{SEPARATORS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}
-              </select>
-              {errors.separator && <span className="field-error">{errors.separator}</span>}
+            <div className="field-wrap">
+              <DefaultValue label="File Separator" value={sepLabel(fc.separator)} def={def} editable={editable("separator")}>
+                <div className="field">
+                  <label className="field-label">File Separator</label>
+                  <select className={"select" + (errors.separator ? " invalid" : "")} value={fc.separator} disabled={isView} data-testid="field-separator" onChange={(e) => edit("separator", e.target.value)}>
+                    <option value="">Select…</option>{SEPARATORS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}
+                  </select>
+                  {errors.separator && <span className="field-error">{errors.separator}</span>}
+                </div>
+              </DefaultValue>
+              {check("separator")}
             </div>
           )}
           {!std && <>
-            <div className="field"><label className="field-label">File Start Row {auto("startRow")}</label><input className={"input tnum" + (errors.startRow ? " invalid" : "")} value={fc.startRow} disabled={isView} data-testid="field-startrow" onChange={(e) => { setFile({ startRow: e.target.value }); markEdited("startRow"); }} />{errors.startRow && <span className="field-error">{errors.startRow}</span>}</div>
-            <div className="field"><label className="field-label">File Start Column {auto("startColumn")}</label><input className={"input tnum" + (errors.startColumn ? " invalid" : "")} value={fc.startColumn} disabled={isView} data-testid="field-startcol" onChange={(e) => { setFile({ startColumn: e.target.value }); markEdited("startColumn"); }} />{errors.startColumn && <span className="field-error">{errors.startColumn}</span>}</div>
+            <div className="field-wrap">
+              <DefaultValue label="File Start Row" value={fc.startRow} def={def} editable={editable("startRow")}>
+                <div className="field"><label className="field-label">File Start Row</label><input className={"input tnum" + (errors.startRow ? " invalid" : "")} value={fc.startRow} disabled={isView} data-testid="field-startrow" onChange={(e) => edit("startRow", e.target.value)} />{errors.startRow && <span className="field-error">{errors.startRow}</span>}</div>
+              </DefaultValue>
+              {check("startRow")}
+            </div>
+            <div className="field-wrap">
+              <DefaultValue label="File Start Column" value={fc.startColumn} def={def} editable={editable("startColumn")}>
+                <div className="field"><label className="field-label">File Start Column</label><input className={"input tnum" + (errors.startColumn ? " invalid" : "")} value={fc.startColumn} disabled={isView} data-testid="field-startcol" onChange={(e) => edit("startColumn", e.target.value)} />{errors.startColumn && <span className="field-error">{errors.startColumn}</span>}</div>
+              </DefaultValue>
+              {check("startColumn")}
+            </div>
           </>}
         </div>
       )}
@@ -672,11 +814,12 @@ function FileStep({ form, setFile, markEdited, errors, isView, A, analysing, sho
         </div>
       )}
       {!std && showPreview && !analysing && preview && (
-        <PreviewTable {...preview} maxRows={40} caption="Whole sample — the highlighted row is the header" startColumn={parseInt(fc.startColumn, 10) || 1} headerIdx={(parseInt(fc.startRow, 10) || preview.headerIdx + 1) - 1}
-          onPickRow={isView ? undefined : (i) => { setFile({ startRow: String(i + 1) }); markEdited("startRow"); }} />
+        <PreviewTable {...preview} maxRows={40} caption={fc.startRow ? "Your sample. The highlighted row is the start row" : "Your sample"} startColumn={parseInt(fc.startColumn, 10) || 1} headerIdx={(parseInt(fc.startRow, 10) || 0) - 1}
+          onPickRow={isView || !editable("startRow") ? undefined : (i) => edit("startRow", String(i + 1))} />
       )}
 
       <div className="section-title">Where the file is saved (SFTP)</div>
+      <CopiedNote from={form.sftpFrom} />
       <div className="form-grid">
         <div className="field full"><Note kind="info">SFTP is set up once per AMC, so path, user name and password are parked here (display only) and will move to a central table once the client's SFTP / GCS approach is known.</Note></div>
         <div className="field"><label className="field-label">File Upload Path <span className="muted">(per AMC)</span></label><input className="input" value={fc.uploadPath || "/sftp/<amc>/inbound/"} readOnly disabled data-testid="field-upload-path" /></div>
@@ -696,16 +839,5 @@ function FileStep({ form, setFile, markEdited, errors, isView, A, analysing, sho
   );
 }
 
-/** Reads the bank name and account number printed in the sample and fuzzy-matches them to the Bank Master. */
-function DetectedAccount({ sample, form, onUse, isView }) {
-  const d = detectAccountInSample(sample);
-  if (!d) return null;
-  const same = form.bankName === d.bankName && form.accountNumber === d.accountNumber;
-  return (
-    <div className={"detect-acct" + (same ? " ok" : "")} data-testid="detected-account">
-      <Sparkles size={14} />
-      <span>The sample says <b>“{d.printedBank}”</b>, account <b className="tnum">{d.printedAcct}</b> → Bank Master: <b>{d.bankName} ·{d.accountNumber.slice(-4)}</b> <span className="muted">(name match {Math.round(d.score * 100)}%)</span></span>
-      {same ? <span className="field-ok"><Check size={12} /> Matches this setup</span> : !isView && <button className="btn btn-outline btn-sm" onClick={() => onUse(d)} data-testid="use-detected">Use these</button>}
-    </div>
-  );
-}
+/** Which step shows the duplicate-setup error. */
+function reviewDupStep(form) { return form.copiedFrom?.how === "channel" ? 0 : 1; }

@@ -1,7 +1,7 @@
 import React from "react";
 import { Busy } from "@/components/bits";
-import { Check, X, PlugZap, CalendarClock, GitCompareArrows, Info } from "lucide-react";
-import { testNames, simulateTest, defaultSchedule, diffSetup, EFFECTIVE_NOTE } from "@/lib/setupSchema";
+import { Check, X, PlugZap, CalendarClock, GitCompareArrows, Info, Plus } from "lucide-react";
+import { testNames, simulateTest, defaultSchedule, windowsOf, scheduleProblems, diffSetup, EFFECTIVE_NOTE } from "@/lib/setupSchema";
 
 /** R4 / R6 — live preview of a file-name or subject pattern against names the bank actually sends. */
 export function PatternTester({ pattern, kind = "regex", names, label = "Would these be picked up?" }) {
@@ -19,19 +19,34 @@ export function PatternTester({ pattern, kind = "regex", names, label = "Would t
 
 /** R5 — when Auto / API pulls run. */
 export function ScheduleField({ value, onChange, disabled }) {
-  const s = value || defaultSchedule();
+  const base = value || defaultSchedule();
+  // Older "every N minutes between X and Y" schedules open as one window.
+  const s = base.kind === "interval" ? { ...base, kind: "windows", windows: windowsOf(base) } : base;
   const set = (p) => onChange({ ...s, ...p });
+  const ws = s.windows || [];
+  const setW = (i, p) => set({ windows: ws.map((w, j) => (j === i ? { ...w, ...p } : w)) });
+  const addW = () => { const last = ws[ws.length - 1]; set({ windows: [...ws, { every: 30, from: last ? last.to : "07:00", to: last && last.to < "21:00" ? "21:00" : "23:00" }] }); };
+  const problems = scheduleProblems(s);
   return (
     <div className="field full" data-testid="schedule-field">
       <label className="field-label"><CalendarClock size={13} style={{ verticalAlign: -2 }} /> Pull schedule</label>
       <div className="sched">
         <div className="segmented">
-          <button type="button" disabled={disabled} className={s.kind === "interval" ? "on" : ""} onClick={() => set({ kind: "interval" })}>Every few minutes</button>
+          <button type="button" disabled={disabled} className={s.kind !== "daily" ? "on" : ""} onClick={() => set({ kind: "windows", windows: ws.length ? ws : defaultSchedule().windows })}>Time windows</button>
           <button type="button" disabled={disabled} className={s.kind === "daily" ? "on" : ""} onClick={() => set({ kind: "daily" })}>Once a day</button>
         </div>
-        {s.kind === "interval" ? (
-          <span className="sched-row">Every <select className="select sched-sel" disabled={disabled} value={s.every} onChange={(e) => set({ every: Number(e.target.value) })}>{[15, 30, 60, 120].map((n) => <option key={n} value={n}>{n} min</option>)}</select>
-            between <input className="input sched-time" type="time" disabled={disabled} value={s.from} onChange={(e) => set({ from: e.target.value })} /> and <input className="input sched-time" type="time" disabled={disabled} value={s.to} onChange={(e) => set({ to: e.target.value })} /></span>
+        {s.kind !== "daily" ? (
+          <div className="sched-windows" data-testid="sched-windows">
+            {ws.map((w, i) => (
+              <span key={i} className="sched-row">Every <select className="select sched-sel" disabled={disabled} value={w.every} onChange={(e) => setW(i, { every: Number(e.target.value) })}>{[5, 10, 15, 30, 60, 120].map((n) => <option key={n} value={n}>{n}</option>)}</select> min
+                from <input className="input sched-time" type="time" disabled={disabled} value={w.from} onChange={(e) => setW(i, { from: e.target.value })} /> to <input className="input sched-time" type="time" disabled={disabled} value={w.to} onChange={(e) => setW(i, { to: e.target.value })} />
+                {!disabled && ws.length > 1 && <button type="button" className="row-icon-btn" aria-label={`Remove window ${i + 1}`} onClick={() => set({ windows: ws.filter((_, j) => j !== i) })}><X size={14} /></button>}
+              </span>
+            ))}
+            {!disabled && <button type="button" className="btn btn-outline btn-sm sched-add" onClick={addW} data-testid="sched-add"><Plus size={13} /> Add a time window</button>}
+            <span className="muted" style={{ fontSize: 12 }}>Nothing runs outside these windows (for example overnight).</span>
+            {problems.map((p) => <span key={p} className="field-error">{p}</span>)}
+          </div>
         ) : (
           <span className="sched-row">At <input className="input sched-time" type="time" disabled={disabled} value={s.at} onChange={(e) => set({ at: e.target.value })} /> every day</span>
         )}

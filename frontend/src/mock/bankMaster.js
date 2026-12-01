@@ -65,3 +65,9 @@ export function accountsFor(bankName) {
 export function accountMeta(bankName, accNum) {
   return accountsFor(bankName).find((a) => a.accountNumber === accNum);
 }
+
+/**
+ * Sub-fund from the scheme-bank master (1 Dec): the fund a collection account serves, e.g. "Balanced Advantage Fund".
+ * Its direct, growth and dividend plans share the same deployment, so the setup shows the sub-fund, not a plan code.
+ */
+export const subFundOf = (schemeName) => (!schemeName ? "" : /fund$/i.test(schemeName.trim()) ? schemeName.trim() : `${schemeName.trim()} Fund`);

@@ -8,6 +8,8 @@ import { userAmcs } from "../lib/org";
 import { seedNoAction } from "../lib/events";
 import { ACTIONS, authorize, INVITE_TTL_MS } from "../lib/rbac";
 import { genTempPassword } from "../lib/credentials";
+import { withSeedFallback } from "../lib/setupChecks";
+import { seedBankDefaults, defaultFor, withDefaults } from "../lib/bankDefaults";
 import { PERSONAS, seedRoles, permsFor, hasCap, isPrivileged, sodConflicts, SCREEN_FOR_KIND, isSimpleUser } from "../lib/access";
 import { earlierFailures, seedFiles, seedMatchData, seedRules, seedExceptions, seedDocuments, seedReleases, seedRefunds, withHistory, seedEmails, seedConnections, seedSftp, seedBalances, seedJobs, seedFileTrack, seedLiability } from "../mock/opsSeed";
 
@@ -78,7 +80,7 @@ function buildSeed() {
       access_requests: [],
       files: files.map((f) => ({ ...f, histV2: true })), emails: seedEmails(files), connections: seedConnections(files), sftp: seedSftp(files), manual_uploads: [], ops_checks: seedOpsChecks(files), task_done: seedTaskDone(), file_uploads: [], setup_requests: seedSetupRequests(), no_action: seedNoAction(), dismissals: [], balances: seedBalances(), jobs: seedJobs(), file_track: seedFileTrack(), liab_debits: seedLiability().debits, liab_payouts: seedLiability().payouts, liab_matches: [], credits, purchases, suggestions, matches: [], rules: seedRules(), rule_drafts: [],
       exceptions: seedExceptions(), documents: seedDocuments(),
-      releases: seedReleases(), refunds: seedRefunds(), dayclose: [{ id: "day_today", status: "open" }], status_map: seedStatusMap(), cutoffs: seedCutoffs(), narration_tags: seedNarrationTags(),
+      releases: seedReleases(), refunds: seedRefunds(), dayclose: [{ id: "day_today", status: "open" }], status_map: seedStatusMap(), cutoffs: seedCutoffs(), narration_tags: seedNarrationTags(), bank_defaults: seedBankDefaults(),
     },
     audit,
     persona: "usr_meera",
@@ -114,7 +116,7 @@ function load() {
         // Task rights changed on 13 Nov (Level 1/2 assign only; the functional manager creates), so these role descriptions follow the seed.
         const seedDesc = Object.fromEntries(seedRoles().filter((r) => ["role_recon_l1", "role_recon_l2", "role_functional_manager"].includes(r.id)).map((r) => [r.id, r.description]));
         // Screens that moved between roles: Scheduler monitor is IT support only; Status standardisation moved from admin to the setup maker / checker; Match rules and Reports are not in Phase 1.
-        const MOVED = ["scheduler", "status_std", "rules", "reports", "balances", "task_templates", "command"];
+        const MOVED = ["scheduler", "status_std", "rules", "reports", "balances", "task_templates", "command", "mapping", "narration_tags", "bank_defaults"];
         parsed.collections.roles = parsed.collections.roles.map((r) => {
           if (r.id === "role_platform_admin") return { ...r, perms: seedPerms[r.id] };
           if (!(r.system && seedPerms[r.id])) return r;
@@ -124,6 +126,9 @@ function load() {
         });
         // Sample people for the modules not built yet join saved demo state once.
         if (!parsed.collections.users.some((u) => (u.roles || []).includes("role_crms_agent"))) addSampleModuleRoles(parsed.collections.users);
+        // Manual fallback (30 Nov): older saved Auto and API setups get the same demo fallbacks as a fresh seed.
+        parsed.collections.bank_config = (parsed.collections.bank_config || []).map((x) => withSeedFallback(x, "bank_config"));
+        parsed.collections.credit_config = (parsed.collections.credit_config || []).map((x) => withSeedFallback(x, "credit_config"));
         // New seed roles (Level 1, Level 2) join saved demo state; Priya and Arun get them as in the seed.
         seedRoles().forEach((sr) => { if (!parsed.collections.roles.some((r) => r.id === sr.id)) parsed.collections.roles.push(sr); });
         const LEVEL = { usr_priya: "role_recon_l2", usr_arun: "role_recon_l1" };
@@ -133,6 +138,11 @@ function load() {
         // Layout changes moved to the AMCs Recon Ops open first (HDFC Bank → ICICI Prudential MF, ICICI Bank → HDFC Mutual Fund).
         parsed.collections.files = (parsed.collections.files || []).map((f) => ({ file_101: "ICICI Prudential MF", file_104: "HDFC Mutual Fund" }[f.id] && f.drift ? { ...f, amc: { file_101: "ICICI Prudential MF", file_104: "HDFC Mutual Fund" }[f.id] } : f));
         if (!Array.isArray(parsed.collections.file_uploads)) parsed.collections.file_uploads = [];
+        // Default bank setups and their super admin (1 Dec) join saved demo state once.
+        if (!Array.isArray(parsed.collections.bank_defaults)) parsed.collections.bank_defaults = seedBankDefaults();
+        if (!parsed.collections.users.some((u) => u.id === "usr_sparky")) { const sp = seedUsers().find((u) => u.id === "usr_sparky"); if (sp) parsed.collections.users.unshift(sp); }
+        // Sparky is a named persona: no sample roles from other modules.
+        parsed.collections.users = parsed.collections.users.map((u) => (u.id === "usr_sparky" ? { ...u, roles: ["role_super_admin", "role_platform_admin"] } : u));
         // Finished tasks are per day: saved demo state from an earlier day starts today with the sample ones.
         if (!(parsed.collections.task_done || []).some((t) => t.date === todayKey())) parsed.collections.task_done = seedTaskDone();
         if (!Array.isArray(parsed.collections.no_action)) parsed.collections.no_action = seedNoAction();
@@ -244,6 +254,8 @@ export function StoreProvider({ children }) {
   }, [get, addAudit, activePersona.name, activePersona.id]);
 
   const submit = useCallback((kind, item, label) => {
+    // Bank statement setups take their bank's default values on submit (1 Dec): format, start row, separator, reading switches.
+    if (kind === "bank_config") item = withDefaults(item, defaultFor(state.collections.bank_defaults, item.bankName));
     const prev = get(kind, item.id);
     const from = prev ? prev.status : "new";
     const saved = { ...item, baseline: baselineOf(prev, item), status: "pending", lastUpdated: new Date().toISOString(), owner: activePersona.name, ownerId: activePersona.id };
@@ -252,9 +264,9 @@ export function StoreProvider({ children }) {
     const diff = diffSetup(saved.baseline, { ...saved, kind });
     addAudit({ entityType: kind, entityId: saved.id, entityLabel: label, action: diff ? "Submit edit for Approval" : "Submit new setup for Approval", from: statusLabel(from), to: "Pending Approval", comment: diff ? (diff.length ? "Changed: " + diff.map((d) => d.field).join(", ") : "No field changes") : undefined });
     return saved;
-  }, [get, addAudit, activePersona.name, activePersona.id]);
+  }, [get, addAudit, activePersona.name, activePersona.id, state.collections.bank_defaults]);
 
-  const approve = useCallback((kind, id, label) => {
+  const approve = useCallback((kind, id, label, extra = {}) => {
     const item = get(kind, id);
     if (!item) return;
     const authCheck = authorize(actor, { screen: SCREEN_FOR_KIND[kind], cap: "approve" }, item);
@@ -262,11 +274,13 @@ export function StoreProvider({ children }) {
       addAudit({ entityType: kind, entityId: id, entityLabel: label, action: "Approve (Denied)", denied: true, reason: authCheck.reason });
       throw new Error(authCheck.reason);
     }
+    // Bank and Credit MIS setups: no field-by-field eyeball step (1 Dec). The maker already resolved every mismatch with
+    // the system's reading and re-entered those fields; the checker reviews the summary and approves or sends back.
     const active = item.processing ? item.processing.isActive !== false : true;
     const to = active ? "active" : "inactive";
-    const saved = { ...item, status: to, lastUpdated: new Date().toISOString(), rejection: null, approved: true, baseline: null, effectiveFrom: new Date().toISOString() };
+    const saved = { ...item, ...extra, fieldFlags: null, status: to, lastUpdated: new Date().toISOString(), rejection: null, approved: true, baseline: null, effectiveFrom: new Date().toISOString() };
     dispatch({ type: "UPSERT", kind, item: saved });
-    addAudit({ entityType: kind, entityId: id, entityLabel: label, action: "Approve", from: "Pending Approval", to: statusLabel(to), comment: "Effective from the next file; already-loaded files not re-processed" });
+    addAudit({ entityType: kind, entityId: id, entityLabel: label, action: "Approve", from: "Pending Approval", to: statusLabel(to), comment: `Effective from the next file; already-loaded files not re-processed${(item.reentered || []).length ? `. Re-entered by the maker: ${item.reentered.length} field(s)` : ""}` });
     // A newly approved bank setup gets its column-mapping record (standard formats need none — pre-built parser).
     // Mapping is per bank (and format) — a new account at a bank that already has one reuses it.
     if (kind === "bank_config" && !(state.collections.bank_mapping || []).some((m) => m.type === "bank" && m.bankName === saved.bankName && (m.formatName || "") === (saved.formatName || ""))) {
@@ -276,7 +290,7 @@ export function StoreProvider({ children }) {
     }
   }, [get, addAudit, actor, state.collections.bank_mapping]);
 
-  const reject = useCallback((kind, id, comment, label) => {
+  const reject = useCallback((kind, id, comment, label, extra = {}) => {
     const item = get(kind, id);
     if (!item) return;
     const authCheck = authorize(actor, { screen: SCREEN_FOR_KIND[kind], cap: "approve" }, item);
@@ -284,7 +298,7 @@ export function StoreProvider({ children }) {
       addAudit({ entityType: kind, entityId: id, entityLabel: label, action: "Reject (Denied)", denied: true, reason: authCheck.reason });
       throw new Error(authCheck.reason);
     }
-    const saved = { ...item, status: "rejected", lastUpdated: new Date().toISOString(), rejection: { by: activePersona.name, date: new Date().toISOString(), comment } };
+    const saved = { ...item, ...extra, status: "rejected", lastUpdated: new Date().toISOString(), rejection: { by: activePersona.name, date: new Date().toISOString(), comment } };
     dispatch({ type: "UPSERT", kind, item: saved });
     addAudit({ entityType: kind, entityId: id, entityLabel: label, action: "Reject", from: "Pending Approval", to: "Rejected", comment });
   }, [get, addAudit, activePersona.name, actor]);

@@ -2,8 +2,9 @@
 // Around 10 to 12 banks, so the whole list fits on one screen: two dropdowns (status, bank) and one clean row each.
 // Each row says how many accounts read their files with it, so the impact of a change is visible before it is made.
 import React from "react";
+import RowAction from "@/components/RowAction";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, Landmark } from "lucide-react";
+import { Landmark } from "lucide-react";
 import { useStore } from "@/state/store";
 import { StatusPill, EmptyState } from "@/components/bits";
 import Picker from "@/components/Picker";
@@ -63,12 +64,12 @@ export default function MappingSummary({ embedded = false, type = null }) {
                 <li key={m.id}>
                   <button type="button" className="dl-r" onClick={() => nav(`/mapping/${tab}/${m.id}`)} data-testid={"mapping-row-" + m.id}>
                     <span className="dl-ic" aria-hidden="true">{m.bankName.slice(0, 1)}</span>
-                    <span className="dl-main"><b>{m.bankName}</b><small>{tab === "credit" ? `${paLabel(m.paCode || (m.paCodes || [])[0])} · ` : ""}{m.formatName || "Standard layout"}</small></span>
+                    <span className="dl-main"><b>{m.bankName}</b><small>{tab === "credit" ? `${paLabel(m.paCode || (m.paCodes || [])[0])} · ` : ""}Variant: {m.formatName || "Standard layout"}</small></span>
                     <span className="dl-c">{m.fileType}</span>
                     <span className="dl-c"><Landmark size={14} /> {n}</span>
                     <StatusPill status={st(m)} id={"map-status-" + m.id} />
                     <span className="dl-c muted tnum">{formatDate(m.lastUpdated)}</span>
-                    <span className="rq-go" data-testid={"map-edit-" + m.id}>{view ? "View" : "Edit"} <ArrowRight size={14} /></span>
+                    <RowAction edit={!view} testid={"map-edit-" + m.id} />
                   </button>
                 </li>
               );

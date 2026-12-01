@@ -117,6 +117,8 @@ export const MODULES = [
       { key: "status_std", label: "Transaction type mapping", crumb: "Transaction type mapping", path: "/status-standardisation", group: "Recon", caps: ["view", "edit", "approve"], nav: false },
       { key: "narration_tags", label: "Narration tags", path: "/narration-tags", group: "Recon", caps: ["view", "edit", "approve"], nav: false },
       { key: "setup_approvals", label: "Approvals", crumb: "Setup to do", path: "/setup-approvals", group: "Recon", caps: ["view", "approve"], nav: false },
+      // Default bank setups: the super admin sets each bank up once; account setups take these values (1 Dec).
+      { key: "bank_defaults", label: "Bank defaults", crumb: "Bank defaults", path: "/bank-setup?view=defaults", group: "Recon", caps: ["view", "edit", "approve"], nav: false },
     ],
   },
 ];
@@ -138,9 +140,14 @@ export function seedRoles() {
     // Central Setup Team: one role, six peers. No separate maker and checker: whoever created a record cannot authorise it;
     // anyone else in the team can (checked on the login ID in rbac.authorize).
     r("role_platform_admin", "Central Setup Team", "admin", "One role for the six-person team. Creates roles across modules, gives screen and AMC access, and does every setup (bank statement, Credit MIS, column mapping, cutoff times, status standardisation, narration tags). Whoever creates a record cannot authorise it; anyone else in the team can. Does not run the daily cycle or manage IDs (ID management does).",
-      { users: ["view", "edit", "approve", "export"], roles: ["view", "edit", "approve"], setup_todo: ["view"], setup_tasks: ["view", "edit"], bank_setup: ["view", "edit", "approve", "export"], credit_mis: ["view", "edit", "approve", "export"], mapping: ["view", "edit", "approve"], cutoffs: ["view", "edit", "approve"], status_std: ["view", "edit", "approve"], narration_tags: ["view", "edit", "approve"], setup_approvals: ["view", "approve"], setup_scheduler: ["view", "export"] }, { peer: true }),
+      { users: ["view", "edit", "approve", "export"], roles: ["view", "edit", "approve"], setup_todo: ["view"], setup_tasks: ["view", "edit"], bank_setup: ["view", "edit", "approve", "export"], credit_mis: ["view", "edit", "approve", "export"], mapping: ["view", "approve"], cutoffs: ["view", "edit", "approve"], status_std: ["view", "approve"], narration_tags: ["view", "approve"], setup_approvals: ["view", "approve"], setup_scheduler: ["view", "export"], bank_defaults: ["view", "approve"] }, { peer: true }),
     r("role_cst_recon_setup", "Central Setup · Recon setup", "central_setup", "Recon setup work for people outside the Central Setup Team: pending tasks, bank statement, Credit MIS, column mapping, cutoff times, status standardisation and narration tags. Whoever creates a record cannot authorise it; any other holder can.",
-      { setup_todo: ["view"], setup_tasks: ["view", "edit"], bank_setup: ["view", "edit", "approve", "export"], credit_mis: ["view", "edit", "approve", "export"], mapping: ["view", "edit", "approve"], cutoffs: ["view", "edit", "approve"], status_std: ["view", "edit", "approve"], narration_tags: ["view", "edit", "approve"], setup_approvals: ["view", "approve"], setup_scheduler: ["view"] }, { peer: true }),
+      { setup_todo: ["view"], setup_tasks: ["view", "edit"], bank_setup: ["view", "edit", "approve", "export"], credit_mis: ["view", "edit", "approve", "export"], mapping: ["view", "approve"], cutoffs: ["view", "edit", "approve"], status_std: ["view", "approve"], narration_tags: ["view", "approve"], setup_approvals: ["view", "approve"], setup_scheduler: ["view"] }, { peer: true }),
+    // CAMS central super admin: owns each bank's default setup (format, start row, separator, reading switches), and is the only
+    // role that changes column mapping, transaction type mapping and narration tags (1 Dec); others view them and approve.
+    // A change still needs a second person; once approved it cascades to every account at that bank.
+    r("role_super_admin", "Central Setup · Super admin", "central_setup", "Sets each bank up once, on a dummy account, and changes it when the bank changes its format. The change cascades to every account at that bank once a teammate approves it. Chooses which fields, if any, other people may edit, and who.",
+      { setup_todo: ["view"], bank_setup: ["view", "edit", "approve", "export"], credit_mis: ["view", "edit", "approve", "export"], mapping: ["view", "edit", "approve"], status_std: ["view", "edit", "approve"], narration_tags: ["view", "edit", "approve"], setup_approvals: ["view", "approve"], bank_defaults: ["view", "edit", "approve"] }, { peer: true }),
     r("role_access_approver", "Access Approver", "admin", "Second-admin approval of role changes and privileged role grants.",
       { users: ["view", "approve"], roles: ["view", "approve"] }),
     // Recon Ops: one role for the back-office team. Every member is both maker and checker; whoever did the work cannot authorise it.
@@ -267,6 +274,7 @@ export const VERTICALS = [
 export const PERSONAS = [
   { id: "usr_meera", label: "Meera · Central Setup Team" },
   { id: "usr_anil", label: "Anil · Central Setup Team" },
+  { id: "usr_sparky", label: "Sparky · Central super admin" },
   { id: "usr_priya", label: "Priya · Recon Ops, Level 2" },
   { id: "usr_arun", label: "Arun · Recon Ops, Level 1" },
   { id: "usr_kavita", label: "Kavita · Functional Manager" },

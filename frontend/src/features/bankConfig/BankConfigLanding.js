@@ -6,10 +6,14 @@ import { useStore } from "@/state/store";
 import MappingSummary from "@/features/mapping/MappingSummary";
 import StatusStandardisation from "@/features/admin/StatusStandardisation";
 import NarrationTags from "@/features/narration/NarrationTags";
+import BankDefaults from "./BankDefaults";
+import RowAction from "@/components/RowAction";
 import { BANK_MODES } from "@/lib/constants";
+import { subFundOf } from "@/mock/bankMaster";
 import { hasCap } from "@/lib/access";
 import { inScope, amcOfAccount, userAmcs } from "@/lib/org";
 import { StatusPill } from "@/components/bits";
+import { fallbackState, fallbackDue } from "@/lib/setupChecks";
 import Picker from "@/components/Picker";
 import { Drawer } from "@/components/Drawer";
 import { maskAccount, timeAgo, formatDate } from "@/lib/format";
@@ -35,12 +39,13 @@ export default function BankConfigLanding() {
   const [tabPick, setTab] = React.useState(() => sp.get("status") || null);
   const [q, setQ] = React.useState(sp.get("q") || "");
   const [bankF, setBankF] = React.useState("all");
+  const [typeF, setTypeF] = React.useState("all");
   const [shown, setShown] = React.useState(20);
   const [sel, setSel] = React.useState(null);
   const [versionsOf, setVersionsOf] = React.useState(null);
   // Four sections. Column mapping, transaction type mapping and narration tags keep their own permissions.
-  const SECTIONS = [["list", "Accounts", "bank_setup"], ["mapping", "Column mapping", "mapping"], ["types", "Transaction type mapping", "status_std"], ["tags", "Narration tags", "narration_tags"]].filter(([, , scr]) => hasCap(perms, scr));
-  const [view, setViewRaw] = React.useState(() => { const v = new URLSearchParams(window.location.search).get("view"); return ["mapping", "types", "tags"].includes(v) ? v : "list"; });
+  const SECTIONS = [["list", "Accounts", "bank_setup"], ["mapping", "Column mapping", "mapping"], ["types", "Transaction type mapping", "status_std"], ["tags", "Narration tags", "narration_tags"], ["defaults", "Bank defaults", "bank_defaults"]].filter(([, , scr]) => hasCap(perms, scr));
+  const [view, setViewRaw] = React.useState(() => { const v = new URLSearchParams(window.location.search).get("view"); return ["mapping", "types", "tags", "defaults"].includes(v) ? v : "list"; });
   const setView = (v) => { setViewRaw(v); const n = new URLSearchParams(window.location.search); n.set("view", v); setSp(n, { replace: true }); };
 
   React.useEffect(() => { if (sp.get("status") || sp.get("q")) { sp.delete("status"); setSp(sp, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,7 +62,11 @@ export default function BankConfigLanding() {
   const rows = scoped.filter((c) => (tab === "all" || c.status === tab) && matches(c));
   const bankNames = [...new Set(scoped.map((c) => c.bankName))].sort();
   const ORDER = ["rejected", "pending", "draft", "active", "inactive"];
-  const list = rows.filter((c) => bankF === "all" || c.bankName === bankF).sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || x.bankName.localeCompare(y.bankName));
+  const fbOnly = sp.get("fallback") === "missing";
+  const typeOf = (c) => (c.processing?.reconciliationType === "Liability" ? "Liability" : "Subscription");
+  // Sort (1 Dec, documented in the PRD): status first (fix required, pending, draft, active, inactive), then most recently updated.
+  const list = rows.filter((c) => (bankF === "all" || c.bankName === bankF) && (typeF === "all" || typeOf(c) === typeF) && (!fbOnly || fallbackState(c, "bank_config", collections.bank_config) === "incomplete"))
+    .sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || String(y.lastUpdated || "").localeCompare(String(x.lastUpdated || "")));
 
   return (
     <div className="bs" data-testid="bank-config-landing">
@@ -72,7 +81,11 @@ export default function BankConfigLanding() {
         {SECTIONS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={view === k} className={view === k ? "on" : ""} onClick={() => setView(k)} data-testid={"view-" + k}>{l}</button>)}
       </nav>
 
-      {view === "mapping" ? <MappingSummary embedded type="bank" /> : view === "types" ? <StatusStandardisation embedded /> : view === "tags" ? <NarrationTags embedded /> : <>
+      {["mapping", "types", "tags"].includes(view) && !hasCap(perms, { mapping: "mapping", types: "status_std", tags: "narration_tags" }[view], "edit") && (
+        <div className="note info" style={{ marginBottom: 12 }} data-testid="super-admin-only"><Eye size={14} /><div><b>View only.</b> Column mapping, transaction type mapping and narration tags are changed only by the super admin. {hasCap(perms, { mapping: "mapping", types: "status_std", tags: "narration_tags" }[view], "approve") ? "You can approve their changes in To do." : ""}</div></div>
+      )}
+      {view === "mapping" ? <MappingSummary embedded type="bank" /> : view === "types" ? <StatusStandardisation embedded /> : view === "tags" ? <NarrationTags embedded /> : view === "defaults" ? <BankDefaults /> : <>
+      {fbOnly && <div className="note warn" style={{ marginBottom: 12 }} data-testid="fallback-filter"><AlertTriangle size={14} /><div>Showing only setups whose account has <b>no manual fallback</b>. Open one and choose "Set it up". <button className="link" onClick={() => { sp.delete("fallback"); setSp(sp, { replace: true }); }}>Show all</button></div></div>}
       {/* 1 — What needs me */}
       <div className="bs-queue" data-testid="work-queue">
         {[
@@ -103,10 +116,11 @@ export default function BankConfigLanding() {
       <div className="bs-bar">
         <div className="search bs-search"><Search /><input className="input" placeholder="Search bank, account or last 4 digits" aria-label="Search bank, account or last 4 digits" value={q} onChange={(e) => setQ(e.target.value)} data-testid="search-input" /></div>
         <Picker value={bankF} onChange={(v) => { setBankF(v); setShown(20); }} label="Bank" testid="bank-filter" align="right" width={260} options={[{ value: "all", label: "All banks", count: bankNames.length }, ...bankNames.map((n) => ({ value: n, label: n, count: scoped.filter((c) => c.bankName === n).length }))]} />
+        <Picker value={typeF} onChange={(v) => { setTypeF(v); setShown(20); }} label="Type" testid="type-filter" align="right" width={220} options={[{ value: "all", label: "All", count: scoped.length }, ...["Subscription", "Liability"].map((t) => ({ value: t, label: t, count: scoped.filter((c) => typeOf(c) === t).length }))]} />
         <Picker value={tab} onChange={(v) => { setTab(v); setShown(20); }} label="Status" testid="status-filter" align="right" width={250} options={TABS.map(([k, l]) => ({ value: k, label: l, count: count(k) }))} />
       </div>
-      <div className="dl" data-testid="bank-groups" style={{ "--cols": "44px minmax(0, 1.5fr) 150px minmax(0, 1fr) 96px 170px 104px 64px" }}>
-        <div className="dl-h" aria-hidden="true"><span /><span>Account</span><span>Mode</span><span>Account type</span><span>Priority</span><span>Status</span><span>Updated</span><span /></div>
+      <div className="dl" data-testid="bank-groups" style={{ "--cols": "44px minmax(0, 2fr) minmax(0, 1fr) 200px 80px" }}>
+        <div className="dl-h" aria-hidden="true"><span /><span>Account</span><span>Type</span><span>Status</span><span /></div>
         {rows.length === 0 && <div className="dl-empty">{needle ? `No account matches “${q}”.` : tab === "rejected" ? "Nothing needs a fix." : "Nothing here yet."}{canEdit && !needle && <button className="link" onClick={() => nav("/bank-setup/new")}>Add a setup</button>}</div>}
         <ul className="rq-list">
           {list.slice(0, shown).map((c) => {
@@ -116,13 +130,14 @@ export default function BankConfigLanding() {
               <li key={c.id}>
                 <button type="button" className="dl-r" onClick={() => setSel(c)} data-testid={"row-" + c.id}>
                   <span className="dl-ic" aria-hidden="true">{c.bankName.slice(0, 1)}</span>
-                  <span className="dl-main"><b>{c.bankName} · {maskAccount(c.accountNumber)}</b><small>{c.schemeName || c.assetClass || ""}{c.formatName ? ` · ${c.formatName}` : ""}</small></span>
-                  <span className="dl-c"><Mode.icon size={14} /> {SHORT_MODE[c.downloadMode]}</span>
+                  {/* Account name and number lead; mode, variant, priority and last update are small (1 Dec). */}
+                  <span className="dl-main acct-lead" title={`${BANK_MODES[c.downloadMode]?.label || c.downloadMode} · ${c.priority === "high" ? "High priority" : "Normal priority"} · updated ${timeAgo(c.lastUpdated)}`}>
+                    <b><span className="tnum">{maskAccount(c.accountNumber)}</span> · {c.schemeName ? subFundOf(c.schemeName) : c.bankName}</b>
+                    <small>{c.bankName} · <Mode.icon size={11} aria-hidden="true" /> {SHORT_MODE[c.downloadMode]}{c.formatName ? ` · ${c.formatName}` : ""}{c.priority === "high" ? <> · <span className="bs-tag prio"><Flag size={10} /> High</span></> : ""} · updated {timeAgo(c.lastUpdated)}</small>
+                  </span>
                   <span className="dl-c">{liab ? `Liability · ${c.processing.liabilityCategory}` : "Subscription"}</span>
-                  <span className="dl-c">{c.priority === "high" ? <span className="bs-tag prio"><Flag size={12} /> High</span> : <span className="muted">Normal</span>}</span>
-                  <StatusPill status={c.status} />
-                  <span className="dl-c muted tnum">{timeAgo(c.lastUpdated)}</span>
-                  <span className="rq-go">View <ArrowRight size={14} /></span>
+                  <span className="dl-st"><StatusPill status={c.status} />{fallbackState(c, "bank_config", collections.bank_config) === "incomplete" && <span className="bs-tag fb" title={`Due ${formatDate(fallbackDue(c))} · owner ${c.owner || "—"}`} data-testid="tag-fallback">Fallback missing</span>}</span>
+                  <RowAction />
                 </button>
               </li>
             );
@@ -140,6 +155,7 @@ export default function BankConfigLanding() {
 
 /** Everything about one setup, one click away: the key settings and every action, labelled. */
 function SetupPanel({ c, canEdit, onClose, nav, onVersions }) {
+  const { collections } = useStore();
   const facts = summarizeSetup({ ...c, kind: "bank_config" }).filter(([k]) => !["Bank", "Account"].includes(k));
   const keyFacts = facts.filter(([k]) => ["Download mode", "File type", "Schedule", "Subject pattern", "File name pattern", "Reconciliation type", "Direct match", "Compute running balance", "Is active"].includes(k));
   const [all, setAll] = React.useState(false);
@@ -150,11 +166,13 @@ function SetupPanel({ c, canEdit, onClose, nav, onVersions }) {
         {canEdit && c.status !== "pending" && <button className="btn btn-primary" onClick={() => nav(`/bank-setup/edit/${c.id}`)} data-testid="panel-edit"><Pencil size={14} /> Edit</button>}
       </div>}>
       <div className="kv-line"><span>Status</span><StatusPill status={c.status} /></div>
+      {fallbackState(c, "bank_config", collections.bank_config) === "incomplete" && <div className="note warn" style={{ marginTop: 10 }} data-testid="panel-fallback"><AlertTriangle size={14} /><div><b>Fallback missing.</b> This {BANK_MODES[c.downloadMode]?.label} setup has no Manual (SFTP) setup for the account yet. Owner {c.owner || "—"}, due {formatDate(fallbackDue(c))}. Flagged to the functional manager.{canEdit && <> <button className="link" onClick={() => nav(`/bank-setup/new?mode=manual&bank=${encodeURIComponent(c.bankName)}&account=${c.accountNumber}`)} data-testid="panel-fallback-go">Set it up</button></>}</div></div>}
       {c.rejection && c.status === "rejected" && <div className="note warn" style={{ marginTop: 10 }}><AlertTriangle size={14} /><div><b>Sent back by {c.rejection.by}:</b> {c.rejection.comment}</div></div>}
       <div className="bs-facts">{(all ? facts : keyFacts).map(([k, v]) => <div key={k}><span>{k}</span><b>{k === "Download mode" ? BANK_MODES[v]?.label || v : String(v)}</b></div>)}</div>
       <button className="link" onClick={() => setAll((a) => !a)}>{all ? "Show key settings only" : `Show all ${facts.length} settings`}</button>
       <div className="bs-more">
-        {canEdit && <button className="bs-more-btn" onClick={() => nav(`/bank-setup/copy/${c.id}`)} data-testid="panel-copy"><Copy size={15} /><span><b>Start a new account from this setup</b><em>Copies everything except the account number</em></span></button>}
+        {canEdit && <button className="bs-more-btn" onClick={() => nav(`/bank-setup/channel/${c.id}`)} data-testid="panel-channel"><Copy size={15} /><span><b>Add a channel for this account</b><em>Same account, another way in. Channel, connection and file settings start empty</em></span></button>}
+        {canEdit && <button className="bs-more-btn" onClick={() => nav(`/bank-setup/copy/${c.id}`)} data-testid="panel-copy"><Copy size={15} /><span><b>Copy to another account</b><em>Same settings for a new account. Needs a new sample; passwords are not copied</em></span></button>}
         {["active", "inactive"].includes(c.status) && <button className="bs-more-btn" onClick={onVersions}><History size={15} /><span><b>Version history</b><em>See past versions, compare, roll back</em></span></button>}
       </div>
     </Drawer>

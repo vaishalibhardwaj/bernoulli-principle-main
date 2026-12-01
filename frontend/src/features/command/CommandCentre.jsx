@@ -12,7 +12,8 @@ import { RiseBars, Ring, AreaTrend } from "@/features/viz/Motion";
 import { minsNow } from "@/features/dashboards/dashViz";
 import { useStore } from "@/state/store";
 import { hasCap } from "@/lib/access";
-import { inScope } from "@/lib/org";
+import { inScope, amcOfAccount } from "@/lib/org";
+import { fallbackState, fallbackDue } from "@/lib/setupChecks";
 import { maskAccount } from "@/lib/format";
 import { inr, inrShort } from "@/features/ops/ui";
 import { downloadCsv } from "@/features/reports/csv";
@@ -64,12 +65,17 @@ export default function CommandCentre() {
   const broken = n((r) => r.balBreak);
   const remFailed = remitter.filter((j) => j.status === "failure").length;
   const canFiles = hasCap(perms, "ingestion");
+  // Pending action: Auto, API or Email setups whose account has no Manual (SFTP) setup. Flagged to the functional manager; the maker owns it.
+  const noFallback = [["bank_config", "/bank-setup"], ["credit_config", "/credit-mis"]].flatMap(([k, path]) => (collections[k] || [])
+    .filter((x) => x.status !== "rejected" && inScope(amcUser, amcOfAccount(x.accountNumber) || x.amc) && fallbackState(x, k, collections[k]) === "incomplete").map((x) => ({ ...x, path })));
+  const fbLate = noFallback.filter((x) => fallbackDue(x) && new Date(fallbackDue(x)) < new Date()).length;
   const attention = [
     { key: "failed", tone: "bad", count: failed, text: "Statements failed", sub: "Upload or processing failed. Reprocess or upload again.", go: canFiles ? "/ingestion" : null },
     { key: "broken", tone: "bad", count: broken, text: "Balances that do not match", sub: "The statement's rows do not add up.", go: canBalances ? "/closing-balances" : null },
     { key: "approvals", tone: "info", count: approvals, text: "Approvals waiting for you", sub: "Work submitted by teammates.", go: hasCap(perms, "inbox") ? "/approvals" : null },
     { key: "notup", tone: "warn", count: notUp, text: "Statements not uploaded", sub: `No statement for ${day.short} yet.`, go: canFiles ? "/ingestion" : null },
     { key: "red", tone: "warn", count: red, text: "Accounts where a sweep may be pending", sub: "Closing balance is above CAMS fund utilised.", go: canBalances ? "/closing-balances" : null },
+    { key: "fallback", tone: fbLate ? "bad" : "warn", count: noFallback.length, text: "Setups with no manual fallback", sub: `Auto, API or Email setups whose account has no Manual (SFTP) setup, so there is no way to load the file by hand if the pull fails. Each is owned by its maker and due 2 days after it was sent${fbLate ? `; ${fbLate} overdue` : ""}.`, go: hasCap(perms, "bank_setup") ? "/bank-setup?fallback=missing" : null },
     { key: "rem", tone: "warn", count: remFailed, text: "Remitter pickups that failed", sub: "A scheduled remitter file did not load.", go: hasCap(perms, "scheduler") ? "/scheduler" : null },
   ];
   const open = attention.filter((a) => a.count > 0);

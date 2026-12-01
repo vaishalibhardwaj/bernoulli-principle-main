@@ -72,6 +72,24 @@ export const DEMO_FILES = {
       "20/10/2026,20/10/2026,UPI/RAZORPAY/SIP/88213 RETURN,IDBR88213,25000.00,REV,970000.00\n" +
       "21/10/2026,21/10/2026,UPI/BILLDESK/SIP/66001,IDBR66001,12500.00,CR,982500.00",
   },
+  // Newest transaction at the top, and balances that end in "Cr": the system prompts for both processing switches.
+  "axis_statement_newest_first.csv": {
+    kind: "csv",
+    label: "axis_statement_newest_first.csv",
+    size: "22 KB",
+    detect: { fileType: "CSV", separator: ",", startRow: 3, startColumn: 1 },
+    dateSample: "24/10/2026",
+    ambiguousDate: false,
+    status: { style: "separate", note: "Separate Withdrawal and Deposit columns — no status column needed" },
+    raw:
+      "AXIS BANK - A/C XXXXXXXX4512 STATEMENT\n" +
+      "\n" +
+      "Tran Date,Particulars,Chq No,Withdrawal,Deposit,Balance\n" +
+      "24/10/2026,UPI/RAZORPAY/SIP/90122,,,18000.00,1218000.00Cr\n" +
+      "23/10/2026,NEFT/CAMSPAY/SUB/88120,,,200000.00,1200000.00Cr\n" +
+      "22/10/2026,RTGS/REDEMPTION/PAYOUT,,50000.00,,1000000.00Cr\n" +
+      "21/10/2026,UPI/BILLDESK/SIP/66001,,,50000.00,1050000.00Cr",
+  },
   "sbin_3313_20261020.sta": {
     kind: "mt940",
     label: "sbin_3313_20261020.sta",

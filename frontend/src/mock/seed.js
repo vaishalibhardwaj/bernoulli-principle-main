@@ -1,3 +1,4 @@
+import { withSeedFallback } from "@/lib/setupChecks";
 import { BANKS, ACCOUNTS } from "./bankMaster";
 import { uid } from "../lib/format";
 import { PAY_MECHANISMS } from "../lib/constants";
@@ -120,7 +121,7 @@ export function seedBankConfigs() {
     const live = { ...list[pi], status: "active", fileConfig: { ...list[pi].fileConfig, startRow: 1 }, processing: { ...list[pi].processing, validateRunningBalance: false, directMatch: false }, connection: { ...list[pi].connection, schedule: { ...defaultSchedule(), every: 60 } } };
     list[pi] = { ...list[pi], baseline: live, fileConfig: { ...list[pi].fileConfig, startRow: 3 }, processing: { ...list[pi].processing, runningBalanceCleanup: true, cleanupChars: "Cr" } };
   }
-  return list;
+  return list.map((x) => withSeedFallback(x, "bank_config"));
 }
 
 /** PRD v1 / v4 §5.3 — admin-maintained transaction status standardisation (source value → system value). */
@@ -181,7 +182,7 @@ export function seedCreditConfigs() {
   }
   list[0] = { ...list[0], status: "rejected", owner: "Meera", rejection: { by: "Anil", date: new Date(now - 2 * day).toISOString(), comment: "Payment Aggregator code mismatch — Razorpay MIS mapped to a CAMSPay pool account. Please correct the aggregator selection." } };
   list[3] = { ...list[3], status: "rejected", rejection: { by: "Anil", date: new Date(now - 4 * day).toISOString(), comment: "Header position should be row 8, column 2 for this feed. Re-detect from the sample file and resubmit." } };
-  return list;
+  return list.map((x) => withSeedFallback(x, "credit_config"));
 }
 
 // PRD v1 field list only. `reuse` = HDFC's approved mapping (separate Debit / Credit columns).

@@ -10,6 +10,7 @@ import {
 import CommandPalette from "@/components/CommandPalette";
 import { useApprovals } from "@/features/approvals/useApprovals";
 import { dailyCycle } from "@/lib/journey";
+import { fallbackState } from "@/lib/setupChecks";
 import { useStore } from "@/state/store";
 import { userAmcs, inScope, amcOfAccount } from "@/lib/org";
 import { ConfirmModal } from "@/components/Modal";
@@ -107,7 +108,10 @@ export default function AppShell() {
   const toggleSimple = () => { setSimple(!simple); setMenuOpen(false); nav("/"); };
 
   const late = dailyCycle(collections).filter((s) => s.late && s.state !== "done" && hasCap(perms, s.screen));
+  // The functional manager is told when an Auto, API or Email setup has no Manual (SFTP) fallback for its account.
+  const noFallback = hasCap(perms, "no_action_review") ? ["bank_config", "credit_config"].reduce((n, k) => n + (collections[k] || []).filter((x) => x.status !== "rejected" && inScope(amcUser, amcOfAccount(x.accountNumber) || x.amc) && fallbackState(x, k, collections[k]) === "incomplete").length, 0) : 0;
   const notes = [
+    ...(noFallback ? [{ id: "fallback", tone: "amber", text: `${noFallback} setup${noFallback > 1 ? "s have" : " has"} no manual fallback`, sub: "Auto, API or Email setups with no Manual (SFTP) setup for the account", path: "/command" }] : []),
     ...late.map((s) => ({ id: "late-" + s.key, tone: "red", text: `${s.title} was due by ${s.by}`, sub: s.summary, path: s.cta.path })),
     ...(approvals.length ? [{ id: "ap", tone: "amber", text: `${approvals.length} item${approvals.length > 1 ? "s" : ""} waiting for your approval`, sub: approvals.slice(0, 2).map((a) => a.kind).join(", "), path: "/approvals" }] : []),
     ...(role === "maker" && rejectedCount ? [{ id: "rej", tone: "amber", text: `${rejectedCount} setup${rejectedCount > 1 ? "s" : ""} sent back to you`, sub: "Fix and resubmit", path: "/bank-setup?status=rejected" }] : []),

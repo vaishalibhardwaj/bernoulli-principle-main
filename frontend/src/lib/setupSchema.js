@@ -70,8 +70,22 @@ export function exampleSubjects(bankName = "Bank", acct = "0000") {
 }
 
 // ── R5 schedule ─────────────────────────────────────────────────────────────────────────────────────
-export const defaultSchedule = () => ({ kind: "interval", every: 30, at: "08:30", from: "07:00", to: "21:00" });
-export const scheduleText = (s) => !s ? "—" : s.kind === "daily" ? `Daily at ${s.at}` : `Every ${s.every} min, ${s.from}–${s.to}`;
+// Pull schedule (1 Dec): one or more time windows, each with its own interval; nothing runs outside them (e.g. overnight).
+export const defaultSchedule = () => ({ kind: "windows", at: "08:30", windows: [{ every: 15, from: "07:00", to: "10:00" }, { every: 30, from: "10:00", to: "21:00" }] });
+/** Older saved schedules ("every N min between X and Y") read as one window. */
+export const windowsOf = (s) => (!s ? [] : s.kind === "windows" ? s.windows || [] : s.kind === "interval" ? [{ every: s.every, from: s.from, to: s.to }] : []);
+export const scheduleText = (s) => !s ? "—" : s.kind === "daily" ? `Daily at ${s.at}` : windowsOf(s).map((w) => `every ${w.every} min ${w.from}–${w.to}`).join(", ").replace(/^e/, "E") + "; off at other times";
+/** Windows that overlap or run backwards. */
+export function scheduleProblems(s) {
+  if (!s || s.kind === "daily") return [];
+  const ws = windowsOf(s);
+  const out = [];
+  if (!ws.length) out.push("Add at least one time window");
+  ws.forEach((w, i) => { if (!(w.from < w.to)) out.push(`Window ${i + 1} must end after it starts`); });
+  const sorted = [...ws].sort((a, b) => a.from.localeCompare(b.from));
+  sorted.forEach((w, i) => { if (i && w.from < sorted[i - 1].to) out.push(`Windows ${sorted[i - 1].from}–${sorted[i - 1].to} and ${w.from}–${w.to} overlap`); });
+  return out;
+}
 
 /** R5 — simulated "Test connection": a real build calls the bank once with the saved credentials and shows the first rows. */
 export function simulateTest(conn, mode) {

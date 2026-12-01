@@ -8,6 +8,7 @@ import { CREDIT_MODES } from "@/lib/constants";
 import { hasCap } from "@/lib/access";
 import { inScope, amcOfAccount, userAmcs } from "@/lib/org";
 import { StatusPill } from "@/components/bits";
+import { fallbackState, fallbackDue } from "@/lib/setupChecks";
 import Picker from "@/components/Picker";
 import { Drawer } from "@/components/Drawer";
 import { maskAccount, timeAgo, formatDate } from "@/lib/format";
@@ -135,7 +136,7 @@ export default function CreditMisLanding() {
                   <span className="dl-c"><Mode.icon size={14} /> {SHORT_MODE[c.feedMode]}</span>
                   <span className="dl-c">{feed}</span>
                   <span className="dl-c">{liab ? `Liability · ${c.processing.liabilityCategory}` : "Subscription"}</span>
-                  <StatusPill status={c.status} />
+                  <span className="dl-st"><StatusPill status={c.status} />{fallbackState(c, "credit_config", collections.credit_config) === "incomplete" && <span className="bs-tag fb" title={`Due ${formatDate(fallbackDue(c))} · owner ${c.owner || "—"}`} data-testid="tag-fallback">Fallback missing</span>}</span>
                   <span className="dl-c muted tnum">{timeAgo(c.lastUpdated)}</span>
                   <span className="rq-go">View <ArrowRight size={14} /></span>
                 </button>
@@ -154,6 +155,7 @@ export default function CreditMisLanding() {
 
 /** Everything about one setup, one click away: what it does, the key settings and every action, labelled. */
 function CmisPanel({ c, canEdit, onClose, nav }) {
+  const { collections } = useStore();
   const facts = summarizeSetup({ ...c, kind: "credit_config" }).filter(([k]) => !["Bank", "Account"].includes(k));
   const keyFacts = facts.filter(([k]) => ["Feed mode", "Payment aggregator", "Feed option", "File format", "Header position", "Instrument status", "Reversal code", "Reconciliation type", "Is active"].includes(k));
   const [all, setAll] = React.useState(false);
@@ -165,12 +167,14 @@ function CmisPanel({ c, canEdit, onClose, nav }) {
         {canEdit && c.status !== "pending" && <button className="btn btn-primary" onClick={() => nav(`/credit-mis/edit/${c.id}`)} data-testid="panel-edit"><Pencil size={14} /> Edit</button>}
       </div>}>
       <div className="kv-line"><span>Status</span><StatusPill status={c.status} /></div>
+      {fallbackState(c, "credit_config", collections.credit_config) === "incomplete" && <div className="note warn" style={{ marginTop: 10 }} data-testid="panel-fallback"><AlertTriangle size={14} /><div><b>Fallback missing.</b> This {c.feedMode === "api" ? "API" : c.feedMode === "email" ? "Email" : "Auto"} feed has no Manual feed for the account yet. Owner {c.owner || "—"}, due {formatDate(fallbackDue(c))}. Flagged to the functional manager.</div></div>}
       {c.rejection && c.status === "rejected" && <div className="note warn" style={{ marginTop: 10 }}><AlertTriangle size={14} /><div><b>Sent back by {c.rejection.by}:</b> {c.rejection.comment}</div></div>}
       <div className="note" style={{ marginTop: 12 }}><FileSpreadsheet size={14} /><div><b>What this setup does:</b> {describe(c)}</div></div>
       <div className="bs-facts">{(all ? facts : keyFacts).map(([k, v]) => <div key={k}><span>{k}</span><b>{pretty(k, v)}</b></div>)}</div>
       <button className="link" onClick={() => setAll((a) => !a)}>{all ? "Show key settings only" : `Show all ${facts.length} settings`}</button>
       <div className="bs-more">
-        {canEdit && <button className="bs-more-btn" onClick={() => nav(`/credit-mis/copy/${c.id}`)} data-testid="panel-copy"><Copy size={15} /><span><b>Start a new account from this setup</b><em>Copies everything except the account number</em></span></button>}
+        {canEdit && <button className="bs-more-btn" onClick={() => nav(`/credit-mis/channel/${c.id}`)} data-testid="panel-channel"><Copy size={15} /><span><b>Add a channel for this account</b><em>Same account, another way in. Channel, connection and file settings start empty</em></span></button>}
+        {canEdit && <button className="bs-more-btn" onClick={() => nav(`/credit-mis/copy/${c.id}`)} data-testid="panel-copy"><Copy size={15} /><span><b>Copy to another account</b><em>Same settings for a new account. Needs a new sample; passwords are not copied</em></span></button>}
         <button className="bs-more-btn" onClick={() => nav("/mapping?tab=credit")}><FileSpreadsheet size={15} /><span><b>Column mapping for this aggregator</b><em>How the file's columns become system fields</em></span></button>
       </div>
     </Drawer>

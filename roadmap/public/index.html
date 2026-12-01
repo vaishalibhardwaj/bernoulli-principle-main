@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CAMS Recon Roadmap</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; summary, a clickable stage matrix, editable module cards per phase, milestones, then notes */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --line:#dfe3ea; --fg:#18202e; --muted:#5d6779;
+  --accent:#2c4fb8; --accent-soft:#e7ecfa; --on-accent:#ffffff;
+  --done:#1f8a5b; --done-soft:#dff3e9; --prog:#b7791f; --prog-soft:#fbefd9; --todo:#a3abb9; --todo-soft:#eef0f4; --danger:#b4232f; --danger-soft:#fbe4e6;
+  --display:"Instrument Sans",system-ui,sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#11151c; --surface:#181e28; --line:#2a3240; --fg:#e7ebf2; --muted:#9aa4b5;
+  --accent:#8ea6f2; --accent-soft:#222c46; --on-accent:#11151c;
+  --done:#4cc28c; --done-soft:#17322a; --prog:#e2a94b; --prog-soft:#3a2d16; --todo:#5f697a; --todo-soft:#222936; --danger:#f0848d; --danger-soft:#3a1b20; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#11151c; --surface:#181e28; --line:#2a3240; --fg:#e7ebf2; --muted:#9aa4b5;
+  --accent:#8ea6f2; --accent-soft:#222c46; --on-accent:#11151c;
+  --done:#4cc28c; --done-soft:#17322a; --prog:#e2a94b; --prog-soft:#3a2d16; --todo:#5f697a; --todo-soft:#222936; --danger:#f0848d; --danger-soft:#3a1b20; color-scheme:dark}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.55}
+.wrap{max-width:1120px;margin:0 auto;padding-block:40px 72px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:48px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(28px,4vw,40px);font-weight:700}
+h2{font-size:22px;font-weight:600}
+h3{font-size:18px;font-weight:600}
+p{margin:0}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}
+section{display:flex;flex-direction:column;gap:16px}
+.sec-head{display:flex;flex-direction:column;gap:4px;max-width:72ch}
+
+header{display:flex;flex-direction:column;gap:20px}
+.head-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-end}
+.head-top > div{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:68ch}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.status{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+.status.ok{color:var(--done)} .status.err{color:var(--danger)}
+
+button{font:500 14px var(--body);border-radius:8px;padding:8px 13px;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button.ghost{background:transparent;border-color:transparent;color:var(--muted);padding:5px 8px;font-size:13px}
+button.ghost:hover{color:var(--accent);border-color:var(--line)}
+button.danger{color:var(--danger)}
+button.armed{background:var(--danger);border-color:var(--danger);color:var(--on-accent)}
+button.add{border-style:dashed;color:var(--accent);background:transparent}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ro .w{display:none!important}
+
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.sum{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.sum b{font-family:var(--display);font-size:17px}
+.bar{height:6px;border-radius:3px;background:var(--todo-soft);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--done)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--muted);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+
+.dot{width:16px;height:16px;border-radius:50%;display:inline-block;border:2px solid var(--todo);background:transparent;flex:none;padding:0;vertical-align:middle}
+.dot.d{background:var(--done);border-color:var(--done)}
+.dot.p{background:linear-gradient(90deg,var(--prog) 50%,transparent 50%);border-color:var(--prog)}
+.dot.x{border-style:dashed;border-color:var(--prog)}
+button.dot{cursor:pointer;transition:transform .12s}
+button.dot:hover{transform:scale(1.25);border-color:var(--accent)}
+button.dot.d:hover{border-color:var(--done)}
+
+.scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+th{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;white-space:nowrap}
+.matrix td.c,.matrix th.c{text-align:center}
+.matrix td:first-child{white-space:nowrap;font-weight:500}
+.phase-row td{background:var(--accent-soft);font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:500}
+.num{font-family:var(--mono);color:var(--muted);margin-right:8px;font-weight:400}
+
+#modules{display:flex;flex-direction:column;gap:36px}
+.phase-block{display:flex;flex-direction:column;gap:14px}
+.phase-label{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px}
+.phase-label .grow{flex:1;min-width:0;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.cards{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:24px}
+.card-main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card-title{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.card-title h3{flex:0 1 auto}
+.card-tools{margin-left:auto;display:flex;gap:2px;flex-wrap:wrap}
+.pill{font-family:var(--mono);font-size:11.5px;letter-spacing:.04em;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.pill.d{background:var(--done-soft);color:var(--done)}
+.pill.p{background:var(--prog-soft);color:var(--prog)}
+.pill.n{background:var(--todo-soft);color:var(--muted)}
+.cols{display:grid;grid-template-columns:1fr;gap:18px}
+.cols > div{min-width:0;display:flex;flex-direction:column;gap:6px}
+ul,ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.meta{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--muted)}
+.meta b{color:var(--fg);font-weight:500}
+.mini-stages{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.mini-stages .lbl{font-size:12.5px;margin-left:6px}
+.people{border-left:1px solid var(--line);padding-left:24px;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start}
+.people .full{grid-column:1/-1}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+input[type=date],input[type=text],textarea,select{font:14px var(--body);padding:7px 9px;border:1px dashed var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%;min-width:0}
+input[type=date]{font-family:var(--mono);font-size:13px}
+input.filled,textarea,select{border-style:solid}
+input:disabled,select:disabled{opacity:.85;cursor:default}
+textarea{resize:vertical;line-height:1.5}
+.dur{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+.form{display:flex;flex-direction:column;gap:12px}
+.form .row2{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.form .btns{display:flex;gap:8px;flex-wrap:wrap}
+.hint{font-size:12.5px;color:var(--muted)}
+
+.gates td:first-child{width:44px}
+.gates input[type=text]{min-width:220px}
+.gates select{min-width:130px}
+.gates input[type=date]{min-width:150px}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+.chk input{width:16px;height:16px;accent-color:var(--done)}
+tr.gdone td{background:var(--done-soft)}
+.reviews{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.phase-reviews{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
+.phase-reviews .reviews{border-top:none;padding-top:0}
+.rv-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rv{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;padding:12px;border:1px solid var(--line);border-left:3px solid var(--todo);border-radius:8px;background:var(--bg)}
+.rv.ok{border-left-color:var(--done)} .rv.mid{border-left-color:var(--prog)} .rv.bad{border-left-color:var(--danger)}
+.rv .wide{grid-column:span 3}
+.rv input,.rv select{background:var(--surface)}
+.rv-del{grid-column:span 3;display:flex;justify-content:flex-end}
+@media (max-width:560px){.rv{grid-template-columns:1fr}.rv .wide,.rv-del{grid-column:auto}}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.empty{padding:40px 16px;text-align:center;color:var(--muted);display:flex;flex-direction:column;gap:12px;align-items:center;background:var(--surface);border:1px dashed var(--line);border-radius:12px}
+.toast{font-size:13px;color:var(--done)}
+
+@media (max-width:820px){
+  .card{grid-template-columns:1fr}
+  .people{border-left:none;padding-left:0;border-top:1px solid var(--line);padding-top:16px}
+  .cols,.two,.form .row2{grid-template-columns:1fr}
+}
+@media (max-width:440px){.people{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="wrap" id="app">
+  <header>
+    <div class="head-top">
+      <div>
+        <span class="eyebrow" id="asof">CAMS Reconciliation · Product roadmap</span>
+        <h1>CAMS Recon Roadmap</h1>
+        <p class="muted">Built module by module, in the order each one unlocks the next. Turn on editing to click stage dots, change cards, and add or remove modules and phases. Changes save in this browser. To update the public link, download the updated file and upload it to Netlify again.</p>
+      </div>
+      <div class="actions">
+        <span class="status" id="saveStatus" role="status">Loading…</span>
+        <button type="button" id="editBtn" aria-pressed="false">Turn on editing</button>
+        <button class="w" type="button" id="resetBtn">Discard browser changes</button>
+        <button class="primary w" type="button" id="downloadBtn">Download updated file</button>
+        <button type="button" id="copyBtn">Copy summary</button>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <div class="summary" id="summary"></div>
+    <div class="legend">
+      <span><i class="dot d"></i>Done</span>
+      <span><i class="dot p"></i>In progress</span>
+      <span><i class="dot x"></i>Partial</span>
+      <span><i class="dot"></i>Not started</span>
+      <span class="w">Click a dot to change it: not started → in progress → done → partial → not started</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">1 · Stage tracker</span>
+      <h2>Where each module stands</h2>
+      <p class="muted">Every module goes through the same stages. A module moves on only once its stage is signed off.</p>
+    </div>
+    <div class="scroll"><table class="matrix" id="matrix"></table></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">2 · Module by module</span>
+      <h2>Build order, scope and people</h2>
+      <p class="muted">Ordered by dependency within each phase. Add, move or remove modules and phases as the plan changes.</p>
+    </div>
+    <div id="modules"></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">3 · Gates</span>
+      <h2>Milestones</h2>
+      <p class="muted">Decision points where the work is reviewed before it moves on. Tick a milestone once it's reached.</p>
+    </div>
+    <div class="scroll"><table class="gates" id="gates"></table></div>
+    <div class="w"><button class="add" type="button" data-act="add-gate">+ Add milestone</button></div>
+  </section>
+
+  <section>
+    <div class="two" id="notes"></div>
+  </section>
+</div>
+
+<script type="application/json" id="seed">{"updatedAt": "2026-11-30T12:00:00.000Z", "stages": ["Discovery", "PRD", "Prototype", "Review", "Sign-off", "Build", "UAT", "Live"], "phases": [{"id": "p1", "name": "Phase 1", "subtitle": "User Management & Configuration", "modules": [{"id": "um", "name": "User Management & Roles", "status": ["d", "d", "d", "p", "n", "n", "n", "n"], "done": ["Who does what, user ID status (Active, Inactive, Pending), AMC access and the AMC in use (PRD §3)", "Users screen: AMC access, module and role, last activity, people by module", "Maker and checker rules for every change (PRD §3.5)", "Invite, first sign-in and deactivation flows in the prototype"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "bs", "name": "Bank Statement Setup", "status": ["d", "d", "d", "p", "n", "n", "n", "n"], "done": ["Six-step setup for every bank account (PRD §4.1)", "Delivery modes: auto download, SFTP, email and API, with rules (PRD §4.2)", "Accounts list by bank, mode, account type (Subscription / Liability) and priority (PRD §4.3)"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "bm", "name": "Bank Statement Column Mapping & AI", "status": ["d", "d", "d", "p", "n", "n", "n", "n"], "done": ["Building a mapping and what it needs before it can be submitted (PRD §5.1–5.2)", "Fingerprint that spots a bank's layout change, and duplicate-row rules (PRD §5.3–5.4)", "Transaction type mapping and narration tags (PRD §6)", "AI assists: narration split, tag suggestions, drafting a setup for an unrecognised file (PRD §14)"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "cm", "name": "Credit MIS Setup & Mapping", "status": ["d", "d", "d", "p", "n", "n", "n", "n"], "done": ["What a feed setup holds, which value wins, choosing a setup when several fit (PRD §7.1–7.3)", "Feeds list screen (PRD §7.4)", "Separate Credit MIS PRD with search, export, grid and add-configuration rules"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "fu", "name": "File Upload & Bank Files Monitoring", "status": ["d", "d", "d", "p", "n", "n", "n", "n"], "done": ["Getting files in: statement status, checks on every file, what to do when one fails (PRD §8.1–8.3)", "Balances that don't add up, rejected emails, file upload, late SFTP uploads (PRD §8.4–8.7)", "Bank checkpoints and file pickups (PRD §9)", "Closing balances and fund utilisation (PRD §10)"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "ow", "name": "Ops Workspace: Today, To do & Approvals", "status": ["d", "d", "d", "p", "n", "n", "n", "n"], "done": ["Today: what goes in the list, its order, actions and where each button goes (PRD §11)", "To do for Central Setup, Approvals for Recon Ops, the review window and Audit history (PRD §12)", "Dashboard with Phase 1 figures (PRD §13)"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}]}, {"id": "p2", "name": "Phase 2", "subtitle": "Reconciliation Processing & Reporting", "modules": [{"id": "re", "name": "Rule Engine Configuration", "status": ["p", "n", "n", "n", "n", "n", "n", "n"], "done": ["The PRD's process flow places match rules configuration in Phase 2", "Phase 1 stores every statement row in the shape Phase 2 will read"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "em", "name": "Eyeball Matching Screen", "status": ["n", "n", "x", "n", "n", "n", "n", "n"], "done": ["An exploratory Match screen exists in the prototype, hidden from Phase 1 menus"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "rp", "name": "Refund Processing", "status": ["n", "n", "x", "n", "n", "n", "n", "n"], "done": ["The PRD places refunds and the exceptions workbench in Phase 2", "An exploratory Refunds screen exists in the prototype"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}, {"id": "fr", "name": "Fund Utilisation & Other Reports", "status": ["n", "n", "n", "n", "n", "n", "n", "n"], "done": ["Phase 1 closing balances and the sweep-pending view feed this"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}]}, {"id": "p3", "name": "Phase 3", "subtitle": "Bank Reconciliation Statement", "modules": [{"id": "brs", "name": "BRS Report: Subscription & Liability", "status": ["n", "n", "n", "n", "n", "n", "n", "n"], "done": ["Subscription and Liability account types are already captured in Bank Statement Setup"], "start": "", "end": "", "owner": "Vaishali Bhardwaj", "approver1": "Arun Kumar, Sathish Kumar", "approver2": "Kartik", "reviews": []}]}], "gates": [{"id": "g1", "label": "Phase 1 review sessions complete", "phase": "p1", "date": "", "done": false}, {"id": "g2", "label": "Phase 1 PRD sign-off", "phase": "p1", "date": "", "done": false}, {"id": "g3", "label": "Design freeze and handoff to engineering", "phase": "p1", "date": "", "done": false}, {"id": "g4", "label": "Engineering estimates in", "phase": "p1", "date": "", "done": false}, {"id": "g5", "label": "Phase 1 build complete", "phase": "p1", "date": "", "done": false}, {"id": "g6", "label": "Phase 1 UAT sign-off", "phase": "p1", "date": "", "done": false}, {"id": "g7", "label": "Phase 1 go-live", "phase": "p1", "date": "", "done": false}, {"id": "g8", "label": "Phase 2 discovery complete", "phase": "p2", "date": "", "done": false}, {"id": "g9", "label": "Phase 2 PRD and prototype sign-off", "phase": "p2", "date": "", "done": false}, {"id": "g10", "label": "Phase 2 UAT sign-off", "phase": "p2", "date": "", "done": false}, {"id": "g11", "label": "Phase 2 go-live", "phase": "p2", "date": "", "done": false}, {"id": "g12", "label": "Phase 3 PRD sign-off", "phase": "p3", "date": "", "done": false}, {"id": "g13", "label": "Phase 3 go-live", "phase": "p3", "date": "", "done": false}], "notes": {"nextTitle": "To get Phase 1 signed off", "next": ["Run one review session per Phase 1 module using the prototype, starting with User Management.", "Close the items marked Open in the PRD (sections 4, 5, 6, 7, 8, 10 and 11).", "Get a baseline for today's onboarding time so the 10-minute target can be measured.", "Agree owners and Level 1 and Level 2 approvers for each module.", "Get engineering estimates and fill in start and target dates."], "risksTitle": "What could move the dates", "risks": ["AI confidence: no agreed level yet for when a person must confirm an AI suggestion.", "Phase split: the PRD says how later stages split across Phases 2, 3 and 4 is not yet agreed.", "Real bank files: mapping has only been tried on sample layouts.", "Rule engine discovery: Phase 2 depends on documenting today's matching rules per AMC and channel.", "Reviewer availability: sign-off needs the Central Setup Team, Recon Ops managers and IT security."]}}</script>
+<script>
+const SOURCE="<!doctype html>\n"+document.documentElement.outerHTML;
+const CYCLE={n:"p",p:"d",d:"x",x:"n"};
+const LABEL={d:"Done",p:"In progress",x:"Partial",n:"Not started"};
+const DEFAULT_STAGES=["Discovery","PRD","Prototype","Review","Sign-off","Build","UAT","Live"];
+let state=null, db=null, ref=null, canWrite=false, editing=null, armed=null, armTimer=null;
+let saveTimer=null, inflight=false, pendingRemote=null;
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=p=>p+Math.random().toString(36).slice(2,8);
+const lines=s=>String(s||"").split("\n").map(x=>x.trim()).filter(Boolean);
+const D=s=>s?new Date(s+"T00:00:00"):null;
+const fmtDate=s=>{const d=D(s);return d?d.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}):""};
+
+function setStatus(t,cls){const el=$("saveStatus");el.textContent=t;el.className="status"+(cls?" "+cls:"")}
+function allModules(){const out=[];(state.phases||[]).forEach(p=>(p.modules||[]).forEach(m=>out.push({m,p})));return out}
+function findModule(id){for(const p of state.phases)for(const m of p.modules)if(m.id===id)return{m,p};return null}
+function stageArr(m){const n=state.stages.length;const a=(m.status||[]).slice(0,n);while(a.length<n)a.push("n");return a}
+function currentIdx(m){return stageArr(m).findIndex(s=>s!=="d")}
+function stageText(m){const k=currentIdx(m);return k<0?"Complete":"Now at: "+state.stages[k]}
+function pillClass(m){const a=stageArr(m);if(a.every(s=>s==="d"))return"d";if(a.every(s=>s==="n"))return"n";return"p"}
+function dotHtml(m,k,s){
+  const t=state.stages[k]+": "+LABEL[s];
+  if(!canWrite)return '<i class="dot '+(s==="n"?"":s)+'" title="'+esc(t)+'" aria-label="'+esc(t)+'"></i>';
+  return '<button type="button" class="dot '+(s==="n"?"":s)+'" data-act="dot" data-m="'+m.id+'" data-k="'+k+'" title="'+esc(t)+'. Click to change." aria-label="'+esc(t)+'. Click to change."></button>';
+}
+function isTyping(){const a=document.activeElement;return editing!==null||(a&&$("app").contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))}
+
+/* ---------- render ---------- */
+function syncPhaseReviews(){
+  (state.phases||[]).forEach(p=>{
+    const prs=p.reviews||[];const ids=new Set(prs.map(r=>r.id));
+    (p.modules||[]).forEach(m=>{
+      m.reviews=(m.reviews||[]).filter(r=>!r.linkedTo||ids.has(r.linkedTo));
+      prs.forEach(pr=>{
+        let r=m.reviews.find(x=>x.linkedTo===pr.id);
+        if(!r){r={id:m.id+"_"+pr.id,linkedTo:pr.id,name:pr.name,date:pr.date,status:"Scheduled",by:[m.approver1,m.approver2].filter(Boolean).join(", "),notes:""};m.reviews.push(r)}
+        r.name=pr.name;r.date=pr.date;
+      });
+    });
+  });
+}
+function render(){
+  if(!state)return;
+  syncPhaseReviews();
+  document.body.classList.toggle("ro",!canWrite);
+  const dis=canWrite?"":" disabled";
+  if(state.updatedAt){$("asof").textContent="CAMS Reconciliation · Product roadmap · last changed "+new Date(state.updatedAt).toLocaleString("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}
+
+  // summary
+  let sh="";
+  const firstOpen=state.phases.find(p=>p.modules.some(m=>currentIdx(m)>=0));
+  if(firstOpen){const ks=firstOpen.modules.map(currentIdx).filter(k=>k>=0);sh+='<div class="sum"><span class="eyebrow">Where we are</span><b>'+esc(firstOpen.name)+' · '+esc(state.stages[Math.min(...ks)])+'</b><span class="muted">The earliest stage any module in this phase is still at.</span></div>'}
+  state.phases.forEach(p=>{
+    const tot=p.modules.length*state.stages.length;const done=p.modules.reduce((a,m)=>a+stageArr(m).filter(s=>s==="d").length,0);
+    const pct=tot?Math.round(done/tot*100):0;
+    sh+='<div class="sum"><span class="eyebrow">'+esc(p.name)+'</span><b>'+p.modules.length+' module'+(p.modules.length===1?"":"s")+' · '+pct+'%</b><div class="bar" aria-hidden="true"><i style="width:'+pct+'%"></i></div><span class="muted">'+esc(p.subtitle||"")+'</span></div>';
+  });
+  const ng=(state.gates||[]).find(g=>!g.done);
+  if(ng){const ph=state.phases.find(p=>p.id===ng.phase);sh+='<div class="sum"><span class="eyebrow">Next gate</span><b>'+esc(ng.label||"Untitled milestone")+'</b><span class="muted">'+(ph?esc(ph.name)+" · ":"")+(ng.date?fmtDate(ng.date):"Date not set")+'</span></div>'}
+  $("summary").innerHTML=sh;
+
+  // matrix
+  let mh='<thead><tr><th>Module</th>'+state.stages.map(s=>'<th class="c">'+esc(s)+'</th>').join('')+'</tr></thead><tbody>';
+  let n=0;
+  state.phases.forEach(p=>{
+    mh+='<tr class="phase-row"><td colspan="'+(state.stages.length+1)+'">'+esc(p.name)+(p.subtitle?' · '+esc(p.subtitle):'')+'</td></tr>';
+    if(!p.modules.length)mh+='<tr><td colspan="'+(state.stages.length+1)+'" class="muted">No modules yet</td></tr>';
+    p.modules.forEach(m=>{n++;mh+='<tr><td><span class="num">'+String(n).padStart(2,"0")+'</span>'+esc(m.name||"Untitled module")+'</td>'+stageArr(m).map((s,k)=>'<td class="c">'+dotHtml(m,k,s)+'</td>').join('')+'</tr>'});
+  });
+  $("matrix").innerHTML=mh+'</tbody>';
+
+  // modules
+  let h="";n=0;
+  state.phases.forEach((p,pi)=>{
+    h+='<div class="phase-block">';
+    if(editing==="phase:"+p.id){
+      h+='<div class="phase-label"><div class="form" style="flex:1"><div class="row2"><div class="field"><label for="ph-name">Phase name</label><input type="text" id="ph-name" value="'+esc(p.name)+'"></div><div class="field"><label for="ph-sub">Description</label><input type="text" id="ph-sub" value="'+esc(p.subtitle||"")+'"></div></div><div class="btns"><button class="primary" type="button" data-act="save-phase" data-p="'+p.id+'">Save</button><button type="button" data-act="cancel">Cancel</button></div></div></div>';
+    }else{
+      h+='<div class="phase-label"><div class="grow"><h3>'+esc(p.name)+'</h3><span class="muted">'+esc(p.subtitle||"")+'</span></div><div class="card-tools w">'+
+      '<button class="ghost" type="button" data-act="edit-phase" data-p="'+p.id+'">Rename</button>'+
+      (pi>0?'<button class="ghost" type="button" data-act="up-phase" data-p="'+p.id+'" aria-label="Move phase up">↑</button>':'')+
+      (pi<state.phases.length-1?'<button class="ghost" type="button" data-act="down-phase" data-p="'+p.id+'" aria-label="Move phase down">↓</button>':'')+
+      delBtn("del-phase",p.id,"Delete phase")+'</div></div>';
+    }
+    h+='<div class="phase-reviews">'+reviewsHtml(p,dis,esc(p.name)+' reviews')+'</div>';
+    h+='<div class="cards">';
+    p.modules.forEach((m,mi)=>{n++;h+=editing===m.id?moduleForm(m,p):moduleCard(m,p,n,mi,dis)});
+    h+='</div><div class="w"><button class="add" type="button" data-act="add-module" data-p="'+p.id+'">+ Add module to '+esc(p.name)+'</button></div></div>';
+  });
+  h+='<div class="w"><button class="add" type="button" data-act="add-phase">+ Add phase</button></div>';
+  $("modules").innerHTML=h;
+
+  // gates
+  let gh='<thead><tr><th>Done</th><th>Milestone</th><th>Phase</th><th>Date</th><th class="w"></th></tr></thead><tbody>';
+  if(!(state.gates||[]).length)gh+='<tr><td colspan="5" class="muted">No milestones yet.</td></tr>';
+  (state.gates||[]).forEach(g=>{
+    gh+='<tr class="'+(g.done?"gdone":"")+'"><td><label class="chk"><input type="checkbox" data-g="'+g.id+'" data-gf="done"'+(g.done?" checked":"")+dis+' aria-label="Milestone reached"></label></td>'+
+    '<td><input type="text" class="filled" data-g="'+g.id+'" data-gf="label" value="'+esc(g.label)+'" aria-label="Milestone name"'+dis+'></td>'+
+    '<td><select data-g="'+g.id+'" data-gf="phase" aria-label="Phase"'+dis+'>'+state.phases.map(p=>'<option value="'+p.id+'"'+(p.id===g.phase?" selected":"")+'>'+esc(p.name)+'</option>').join('')+'</select></td>'+
+    '<td><input type="date" class="'+(g.date?"filled":"")+'" data-g="'+g.id+'" data-gf="date" value="'+esc(g.date||"")+'" aria-label="Date"'+dis+'></td>'+
+    '<td class="w">'+delBtn("del-gate",g.id,"Remove")+'</td></tr>';
+  });
+  $("gates").innerHTML=gh+'</tbody>';
+
+  // notes
+  const nt=state.notes||{};
+  $("notes").innerHTML=notePanel("next","Next two weeks",nt.nextTitle,nt.next)+notePanel("risks","Risks and open decisions",nt.risksTitle,nt.risks);
+}
+function delBtn(act,id,label){const key=act+":"+id;return '<button class="ghost danger'+(armed===key?" armed":"")+'" type="button" data-act="'+act+'" data-id="'+id+'">'+(armed===key?"Click again to delete":label)+'</button>'}
+function moduleCard(m,p,n,mi,dis){
+  const a=stageArr(m);
+  const f=(k,l,type,full)=>'<div class="field'+(full?" full":"")+'"><label for="'+m.id+'-'+k+'">'+l+'</label><input type="'+type+'" id="'+m.id+'-'+k+'" class="'+(m[k]?"filled":"")+'" data-m="'+m.id+'" data-mf="'+k+'" value="'+esc(m[k]||"")+'"'+(type==="text"?' placeholder="Add name"':'')+dis+'></div>';
+  return '<article class="card"><div class="card-main">'+
+    '<div class="card-title"><span class="num">'+String(n).padStart(2,"0")+'</span><h3>'+esc(m.name||"Untitled module")+'</h3><span class="pill '+pillClass(m)+'">'+esc(stageText(m))+'</span>'+
+    '<div class="card-tools w"><button class="ghost" type="button" data-act="edit-module" data-id="'+m.id+'">Edit</button>'+
+    (mi>0?'<button class="ghost" type="button" data-act="up-module" data-id="'+m.id+'" aria-label="Move up">↑</button>':'')+
+    (mi<p.modules.length-1?'<button class="ghost" type="button" data-act="down-module" data-id="'+m.id+'" aria-label="Move down">↓</button>':'')+
+    delBtn("del-module",m.id,"Delete")+'</div></div>'+
+    '<div class="mini-stages">'+a.map((s,k)=>dotHtml(m,k,s)).join('')+'</div>'+
+    '<div class="cols"><div><span class="eyebrow">Done so far</span>'+(m.done&&m.done.length?'<ul>'+m.done.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<span class="muted">Nothing yet</span>')+'</div></div>'+reviewsHtml(m,dis)+
+    '</div><div class="people">'+
+    f("start","Start date","date")+f("end","Target date","date")+
+    '<div class="dur full" id="'+m.id+'-dur">'+durText(m)+'</div>'+
+    f("owner","Owner","text",true)+f("approver1","Approver · Level 1","text",true)+f("approver2","Approver · Level 2","text",true)+
+    '</div></article>';
+}
+const RV_STATUS=["Scheduled","In review","Changes requested","Approved"];
+function reviewsHtml(m,dis,label){
+  const rv=m.reviews||[];
+  let h='<div class="reviews"><div class="rv-head"><span class="eyebrow">'+(label||'Reviews')+' · '+rv.length+'</span><button class="ghost w" type="button" data-act="add-review" data-id="'+m.id+'">+ Add review</button></div>';
+  if(!rv.length)h+='<span class="muted">No reviews yet.</span>';
+  rv.forEach(r=>{
+    const a='data-m="'+m.id+'" data-r="'+r.id+'"';
+    const cls=r.status==="Approved"?"ok":r.status==="Changes requested"?"bad":r.status==="In review"?"mid":"";
+    h+='<div class="rv '+cls+'">'+
+      '<div class="field"><label for="'+r.id+'-name">Review'+(r.linkedTo?' · from phase':'')+'</label><input type="text" class="filled" id="'+r.id+'-name" '+a+' data-rf="name" value="'+esc(r.name)+'"'+(r.linkedTo?" disabled":dis)+'></div>'+
+      '<div class="field"><label for="'+r.id+'-date">Date'+(r.linkedTo?' · from phase':'')+'</label><input type="date" class="'+(r.date?"filled":"")+'" id="'+r.id+'-date" '+a+' data-rf="date" value="'+esc(r.date||"")+'"'+(r.linkedTo?" disabled":dis)+'></div>'+
+      '<div class="field"><label for="'+r.id+'-status">Status</label><select id="'+r.id+'-status" '+a+' data-rf="status"'+dis+'>'+RV_STATUS.map(x=>'<option'+(x===r.status?" selected":"")+'>'+x+'</option>').join('')+'</select></div>'+
+      '<div class="field wide"><label for="'+r.id+'-by">Reviewers / approvers</label><input type="text" class="'+(r.by?"filled":"")+'" id="'+r.id+'-by" '+a+' data-rf="by" value="'+esc(r.by||"")+'" placeholder="Add names"'+dis+'></div>'+
+      '<div class="field wide"><label for="'+r.id+'-notes">Comments</label><input type="text" class="'+(r.notes?"filled":"")+'" id="'+r.id+'-notes" '+a+' data-rf="notes" value="'+esc(r.notes||"")+'" placeholder="What was decided or asked for"'+dis+'></div>'+
+      (r.linkedTo?'<div class="rv-del"><span class="hint">Name and date come from the phase review. Change them there.</span></div>':'<div class="rv-del w">'+delBtn("del-review",r.id,"Remove review")+'</div>')+'</div>';
+  });
+  return h+'</div>';
+}
+function findOwner(id){const f=findModule(id);return f?f.m:state.phases.find(x=>x.id===id)||null}
+function findReview(mid,rid){const o=findOwner(mid);if(!o)return null;const r=(o.reviews||[]).find(x=>x.id===rid);return r?{m:o,r}:null}
+function moduleForm(m,p){
+  return '<article class="card" style="grid-template-columns:1fr"><div class="form">'+
+    '<div class="row2"><div class="field"><label for="f-name">Module name</label><input type="text" id="f-name" value="'+esc(m.name)+'"></div>'+
+    '<div class="field"><label for="f-phase">Phase</label><select id="f-phase">'+state.phases.map(x=>'<option value="'+x.id+'"'+(x.id===p.id?" selected":"")+'>'+esc(x.name)+'</option>').join('')+'</select></div></div>'+
+    '<div class="field"><label for="f-done">Done so far (one per line)</label><textarea id="f-done" rows="6">'+esc((m.done||[]).join("\n"))+'</textarea></div>'+
+    '<div class="btns"><button class="primary" type="button" data-act="save-module" data-id="'+m.id+'">Save</button><button type="button" data-act="cancel">Cancel</button></div>'+
+    '</div></article>';
+}
+function notePanel(key,eyebrow,title,items){
+  if(editing==="notes:"+key){
+    return '<div class="panel"><span class="eyebrow">'+eyebrow+'</span><div class="form"><div class="field"><label for="n-title">Heading</label><input type="text" id="n-title" value="'+esc(title||"")+'"></div><div class="field"><label for="n-items">Items (one per line)</label><textarea id="n-items" rows="7">'+esc((items||[]).join("\n"))+'</textarea></div><div class="btns"><button class="primary" type="button" data-act="save-notes" data-id="'+key+'">Save</button><button type="button" data-act="cancel">Cancel</button></div></div></div>';
+  }
+  return '<div class="panel"><div class="panel-head"><span class="eyebrow">'+eyebrow+'</span><button class="ghost w" type="button" data-act="edit-notes" data-id="'+key+'">Edit</button></div><h3>'+esc(title||"")+'</h3>'+((items||[]).length?'<ol>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>':'<span class="muted">Nothing listed</span>')+'</div>';
+}
+function durText(m){const a=D(m.start),b=D(m.end);if(!(a&&b))return"";const w=Math.round((b-a)/864e5/7*10)/10;return w>=0?w+" weeks":"Target is before start"}
+
+/* ---------- saving (this browser) ---------- */
+const KEY="cams-recon-roadmap-v2", EDITKEY="cams-recon-roadmap-edit";
+function scheduleSave(delay){if(!canWrite)return;setStatus("Saving…");clearTimeout(saveTimer);saveTimer=setTimeout(doSave,delay==null?400:delay)}
+function doSave(){
+  saveTimer=null;state.updatedAt=new Date().toISOString();
+  try{localStorage.setItem(KEY,JSON.stringify(state));setStatus("Saved in this browser","ok")}
+  catch(e){setStatus("Couldn't save in this browser. Download the file to keep your changes.","err")}
+  $("asof").textContent="CAMS Reconciliation · Product roadmap · last changed "+new Date(state.updatedAt).toLocaleString("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+function applyRemote(){}
+/* ---------- events ---------- */
+document.addEventListener("input",e=>{
+  const t=e.target;if(!canWrite)return;
+  if(t.dataset.mf){const r=findModule(t.dataset.m);if(!r)return;r.m[t.dataset.mf]=t.value;t.classList.toggle("filled",!!t.value);const d=$(r.m.id+"-dur");if(d)d.textContent=durText(r.m);scheduleSave()}
+  else if(t.dataset.rf&&t.tagName!=="SELECT"){const f=findReview(t.dataset.m,t.dataset.r);if(!f)return;f.r[t.dataset.rf]=t.value;t.classList.toggle("filled",!!t.value);
+    if(f.m.modules&&(t.dataset.rf==="date"||t.dataset.rf==="name")){syncPhaseReviews();f.m.modules.forEach(mm=>{const el=document.getElementById(mm.id+"_"+f.r.id+"-"+t.dataset.rf);if(el){el.value=t.value;el.classList.toggle("filled",!!t.value)}})}
+    scheduleSave()}
+  else if(t.dataset.gf&&t.type!=="checkbox"){const g=state.gates.find(x=>x.id===t.dataset.g);if(!g)return;g[t.dataset.gf]=t.value;t.classList.toggle("filled",!!t.value);scheduleSave()}
+});
+document.addEventListener("change",e=>{
+  const t=e.target;if(!canWrite)return;
+  if(t.dataset.rf&&t.tagName==="SELECT"){const f=findReview(t.dataset.m,t.dataset.r);if(!f)return;f.r.status=t.value;render();scheduleSave(0);return}
+  if(!t.dataset.gf)return;
+  const g=state.gates.find(x=>x.id===t.dataset.g);if(!g)return;
+  if(t.type==="checkbox"){g.done=t.checked;render();scheduleSave(0)}
+  else if(t.tagName==="SELECT"){g.phase=t.value;render();scheduleSave(0)}
+});
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act]");if(!b)return;
+  const act=b.dataset.act,id=b.dataset.id;
+  if(act==="copy")return;
+  if(!canWrite)return;
+  const mutate=()=>{render();scheduleSave(0)};
+  const arm=key=>{if(armed===key)return true;armed=key;clearTimeout(armTimer);armTimer=setTimeout(()=>{armed=null;render()},4000);render();return false};
+  switch(act){
+    case "dot":{const r=findModule(b.dataset.m);const a=stageArr(r.m);const k=+b.dataset.k;a[k]=CYCLE[a[k]];r.m.status=a;mutate();
+      const nb=document.querySelector('.matrix [data-m="'+r.m.id+'"][data-k="'+k+'"]');break}
+    case "edit-module":case "edit-phase":editing=act==="edit-phase"?"phase:"+b.dataset.p:id;render();focusFirst();break;
+    case "edit-notes":editing="notes:"+id;render();focusFirst();break;
+    case "cancel":editing=null;render();applyRemote();break;
+    case "save-module":{const r=findModule(id);const m=r.m;
+      m.name=$("f-name").value.trim()||"Untitled module";m.done=lines($("f-done").value);
+      const np=$("f-phase").value;if(np!==r.p.id){r.p.modules=r.p.modules.filter(x=>x!==m);state.phases.find(x=>x.id===np).modules.push(m)}
+      editing=null;mutate();break}
+    case "save-phase":{const p=state.phases.find(x=>x.id===b.dataset.p);p.name=$("ph-name").value.trim()||"Untitled phase";p.subtitle=$("ph-sub").value.trim();editing=null;mutate();break}
+    case "save-notes":{state.notes=state.notes||{};state.notes[id+"Title"]=$("n-title").value.trim();state.notes[id]=lines($("n-items").value);editing=null;mutate();break}
+    case "up-module":case "down-module":{const r=findModule(id);const arr=r.p.modules;const i=arr.indexOf(r.m);const j=act==="up-module"?i-1:i+1;if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];mutate();break}
+    case "up-phase":case "down-phase":{const arr=state.phases;const i=arr.findIndex(x=>x.id===b.dataset.p);const j=act==="up-phase"?i-1:i+1;if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];mutate();break}
+    case "add-module":{const p=state.phases.find(x=>x.id===b.dataset.p);const m={id:uid("m_"),name:"",status:state.stages.map(()=>"n"),done:[],start:"",end:"",owner:"Vaishali Bhardwaj",approver1:"Arun Kumar, Sathish Kumar",approver2:"Kartik",reviews:[]};p.modules.push(m);editing=m.id;mutate();focusFirst();break}
+    case "add-phase":{const p={id:uid("p_"),name:"Phase "+(state.phases.length+1),subtitle:"",modules:[]};state.phases.push(p);editing="phase:"+p.id;mutate();focusFirst();break}
+    case "add-gate":{state.gates=state.gates||[];const last=state.phases[state.phases.length-1];state.gates.push({id:uid("g_"),label:"",phase:last?last.id:"",date:"",done:false});mutate();const ins=document.querySelectorAll('#gates input[data-gf="label"]');if(ins.length)ins[ins.length-1].focus();break}
+    case "del-module":{if(!arm("del-module:"+id))return;armed=null;const r=findModule(id);r.p.modules=r.p.modules.filter(x=>x.id!==id);mutate();break}
+    case "del-phase":{if(!arm("del-phase:"+id))return;armed=null;state.phases=state.phases.filter(x=>x.id!==id);state.gates=(state.gates||[]).filter(g=>g.phase!==id);mutate();break}
+    case "add-review":{const r=findOwner(id);if(!r)return;r.reviews=r.reviews||[];const isPhase=!!state.phases.find(x=>x.id===id);const nr={id:uid("r_"),name:(isPhase?r.name+" review ":"Review ")+(r.reviews.length+1),date:"",status:"Scheduled",by:isPhase?"Arun Kumar, Sathish Kumar, Kartik":[r.approver1,r.approver2].filter(Boolean).join(", "),notes:""};r.reviews.push(nr);mutate();const el=document.getElementById(nr.id+"-date");if(el)el.focus();break}
+    case "del-review":{if(!arm("del-review:"+id))return;armed=null;for(const ph of state.phases){if(ph.reviews)ph.reviews=ph.reviews.filter(x=>x.id!==id);for(const mm of ph.modules)if(mm.reviews)mm.reviews=mm.reviews.filter(x=>x.id!==id)}mutate();break}
+    case "del-gate":{if(!arm("del-gate:"+id))return;armed=null;state.gates=state.gates.filter(g=>g.id!==id);mutate();break}
+  }
+});
+function focusFirst(){const el=document.querySelector("#app .form input");if(el)el.focus()}
+
+/* ---------- copy ---------- */
+$("copyBtn").addEventListener("click",()=>{
+  if(!state)return;
+  let t="CAMS Recon Roadmap\n";let n=0;
+  state.phases.forEach(p=>{t+="\n"+p.name+(p.subtitle?" · "+p.subtitle:"")+"\n";(p.reviews||[]).forEach(r=>{t+="  Phase review - "+(r.name||"Review")+": "+(r.date||"____")+" | "+r.status+" | "+(r.by||"____")+(r.notes?" | "+r.notes:"")+"\n"});p.modules.forEach(m=>{n++;t+=n+". "+(m.name||"Untitled")+" | "+stageText(m)+" | Start: "+(m.start||"____")+" | Target: "+(m.end||"____")+" | Owner: "+(m.owner||"____")+" | Approver L1: "+(m.approver1||"____")+" | Approver L2: "+(m.approver2||"____")+"\n";(m.reviews||[]).forEach(r=>{t+="    - "+(r.name||"Review")+": "+(r.date||"____")+" | "+r.status+" | "+(r.by||"____")+(r.notes?" | "+r.notes:"")+"\n"})})});
+  t+="\nMilestones\n";(state.gates||[]).forEach(g=>{const p=state.phases.find(x=>x.id===g.phase);t+=(g.done?"[x] ":"[ ] ")+(g.label||"Untitled")+(p?" ("+p.name+")":"")+": "+(g.date||"____")+"\n"});
+  const toast=$("toast");
+  const ok=()=>{toast.textContent="Copied to your clipboard.";setTimeout(()=>toast.textContent="",3500)};
+  const fb=()=>{toast.textContent="";const ta=document.createElement("textarea");ta.value=t;ta.rows=10;ta.style.width="100%";toast.appendChild(ta);ta.select()};
+  try{navigator.clipboard.writeText(t).then(ok).catch(fb)}catch(e){fb()}
+});
+
+/* ---------- edit toggle, download, reset ---------- */
+function syncEditBtn(){$("editBtn").textContent=canWrite?"Turn off editing":"Turn on editing";$("editBtn").setAttribute("aria-pressed",canWrite?"true":"false")}
+$("editBtn").addEventListener("click",()=>{canWrite=!canWrite;editing=null;try{localStorage.setItem(EDITKEY,canWrite?"1":"0")}catch(e){}syncEditBtn();setStatus(canWrite?"Editing is on. Changes save in this browser.":"View only","");render()});
+$("downloadBtn").addEventListener("click",()=>{
+  if(!state)return;
+  const json=JSON.stringify(state).replace(/</g,"\\u003c");
+  const out=SOURCE.replace(/(<script type="application\/json" id="seed">)[\s\S]*?(<\/script>)/,(_,a,b)=>a+json+b);
+  try{
+    const url=URL.createObjectURL(new Blob([out],{type:"text/html"}));
+    const a=document.createElement("a");a.href=url;a.download="index.html";document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+    $("toast").textContent="Downloaded index.html. Upload it to your Netlify site to update the public link.";
+  }catch(e){$("toast").textContent="This page can't download files here. Open the Netlify copy to download."}
+});
+let resetArmed=false,resetTimer=null;
+$("resetBtn").addEventListener("click",()=>{
+  if(!resetArmed){resetArmed=true;$("resetBtn").textContent="Click again to discard";$("resetBtn").classList.add("armed");resetTimer=setTimeout(()=>{resetArmed=false;$("resetBtn").textContent="Discard browser changes";$("resetBtn").classList.remove("armed")},4000);return}
+  clearTimeout(resetTimer);resetArmed=false;$("resetBtn").textContent="Discard browser changes";$("resetBtn").classList.remove("armed");
+  try{localStorage.removeItem(KEY)}catch(e){}
+  state=seed?JSON.parse(JSON.stringify(seed)):null;editing=null;setStatus("Back to the published version","");render();
+});
+
+/* ---------- boot ---------- */
+function showEmpty(msg,offerStart){
+  $("modules").innerHTML='<div class="empty"><b>'+esc(msg)+'</b>'+(offerStart?'<button class="primary" type="button" id="startBtn">Start a blank roadmap</button>':'')+'</div>';
+  if(offerStart)$("startBtn").addEventListener("click",()=>{canWrite=true;syncEditBtn();state={stages:DEFAULT_STAGES.slice(),phases:[{id:uid("p_"),name:"Phase 1",subtitle:"",modules:[]}],gates:[],notes:{nextTitle:"",next:[],risksTitle:"",risks:[]}};render();scheduleSave(0)});
+}
+let seed=null,local=null;
+try{seed=JSON.parse($("seed").textContent)}catch(e){seed=null}
+try{local=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){local=null}
+try{canWrite=localStorage.getItem(EDITKEY)==="1"}catch(e){canWrite=false}
+syncEditBtn();
+if(local&&(!seed||(local.updatedAt||"")>=(seed.updatedAt||""))){state=local;setStatus("Showing your saved changes from this browser","ok")}
+else if(seed){state=JSON.parse(JSON.stringify(seed));setStatus(canWrite?"Editing is on. Changes save in this browser.":"View only","")}
+if(state)render();else showEmpty("No roadmap yet.",true);
+</script>
+
+</body>
+</html>

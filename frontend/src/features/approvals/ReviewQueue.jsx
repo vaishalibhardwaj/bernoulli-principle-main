@@ -8,6 +8,8 @@ import { ArrowRight, ChevronLeft, ChevronRight, X, Check, Search, FileText, User
 import { toast } from "sonner";
 import { useStore } from "@/state/store";
 import { ReviewBody } from "@/features/authQueue/AuthQueue";
+import { useFieldVerify } from "./FieldVerify";
+import { MakerChecksSummary } from "@/features/setup/SetupChecksUI";
 import { BANK_MODES, CREDIT_MODES } from "@/lib/constants";
 import { timeAgo } from "@/lib/format";
 import { Art } from "@/components/Art";
@@ -35,10 +37,10 @@ const STEP = 12;      // rows added each time "Show more" is pressed
 export function useDecide() {
   const { collections, upsert, addAudit, currentUser } = useStore();
   const nav = useNavigate();
-  const decide = (a, yes, comment) => {
+  const decide = (a, yes, comment, extra) => {
     const fn = yes ? (a.approve || a.config?.approve) : a.reject;
     if (!fn) { nav(a.review); return false; }
-    const res = yes ? fn() : fn(comment);
+    const res = yes ? fn(extra) : fn(comment, extra);
     if (res && res.ok === false) { toast.error(res.error); return false; }
     toast.success(yes ? `${a.kind} approved` : `Sent back to ${a.owner || "the maker"}`);
     return true;
@@ -129,6 +131,7 @@ export function ReviewModal({ a, pos, total, onClose, onPrev, onNext, onDone }) 
   const [comment, setComment] = React.useState("");
   const [ask, setAsk] = React.useState(null); // true = approve, false = send back
   const bodyRef = React.useRef(null);
+  const fv = useFieldVerify(a.verify ? a.record : null);
   React.useEffect(() => { setComment(""); setAsk(null); if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [a.kind, a.id]);
   React.useEffect(() => {
     const h = (e) => { if (e.key === "Escape") { if (ask !== null) setAsk(null); else onClose(); } };
@@ -137,10 +140,12 @@ export function ReviewModal({ a, pos, total, onClose, onPrev, onNext, onDone }) 
   const canApprove = !a.own && (a.approve || a.config);
   const canReject = !a.own && a.reject;
   const tryAsk = (yes) => {
-    if (!yes && a.needsComment && comment.trim().length < 10) { document.getElementById("rv-comment")?.focus(); toast.error("Say why you are sending it back (at least 10 characters)."); return; }
+    if (yes && !fv.ready) { document.querySelector("[data-testid=field-verify]")?.scrollIntoView({ behavior: "smooth" }); toast.error(fv.flagged ? "A flagged field can't be approved. Send it back, or change your decision." : "Verify every field first."); return; }
+    if (!yes && fv.flagsText && !comment.trim()) setComment(`Please fix:\n${fv.flagsText}`);
+    if (!yes && a.needsComment && comment.trim().length < 10 && !fv.flagsText) { document.getElementById("rv-comment")?.focus(); toast.error("Say why you are sending it back (at least 10 characters)."); return; }
     setAsk(yes);
   };
-  const confirm = () => { if (decide(a, ask, comment.trim())) onDone(); else setAsk(null); };
+  const confirm = () => { if (decide(a, ask, comment.trim() || (fv.flagsText ? `Please fix:\n${fv.flagsText}` : ""), fv.extra)) onDone(); else setAsk(null); };
   const modeLabel = a.record?._kind === "credit_config" ? CREDIT_MODES[a.record.feedMode]?.label : a.record?._kind === "bank_config" ? BANK_MODES[a.record.downloadMode]?.label : a.record?.fileType;
 
   return (
@@ -179,6 +184,8 @@ export function ReviewModal({ a, pos, total, onClose, onPrev, onNext, onDone }) 
               {a.sample.note && <p>{a.sample.note}</p>}
             </section>
           )}
+          {fv.node}
+          {a.record && ["bank_config", "credit_config"].includes(a.record._kind) && <MakerChecksSummary rec={a.record} />}
           {a.record && <div className="sd-review"><ReviewBody x={a.record} audit={audit} modeLabel={modeLabel} /></div>}
           {!a.sample && !a.record && a.review && <p className="rv-detail">This item is reviewed on its own screen.</p>}
         </div>
@@ -192,7 +199,7 @@ export function ReviewModal({ a, pos, total, onClose, onPrev, onNext, onDone }) 
                 {a.record && <button type="button" className="btn btn-ghost" onClick={() => { if (comment.trim().length < 3) { document.getElementById("rv-comment")?.focus(); toast("Type the remark first"); return; } remark(a, comment.trim()); setComment(""); }} data-testid="rv-remark">Add remark</button>}
                 {a.review && !canApprove && <button type="button" className="btn btn-outline" onClick={() => { onClose(); nav(a.review); }}>Open its screen <ArrowRight size={15} /></button>}
                 {canReject && <button type="button" className="btn btn-outline" onClick={() => tryAsk(false)} data-testid="rv-sendback"><X size={15} /> Send back</button>}
-                {canApprove && <button type="button" className="btn btn-primary" onClick={() => tryAsk(true)} data-testid="rv-approve"><Check size={15} /> Approve</button>}
+                {canApprove && <button type="button" onClick={() => tryAsk(true)} aria-disabled={!fv.ready} title={fv.ready ? undefined : "Verify every field first"} className={"btn btn-primary" + (fv.ready ? "" : " is-off")} data-testid="rv-approve"><Check size={15} /> Approve</button>}
               </div>
             </> : (
               <div className="rv-confirm" role="alertdialog" aria-labelledby="rv-confirm-h" data-testid="rv-confirm">

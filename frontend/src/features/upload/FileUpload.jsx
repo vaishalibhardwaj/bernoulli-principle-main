@@ -47,6 +47,13 @@ export default function FileUpload() {
   const needBank = type === "bank" || type === "remitter";
   const needAcct = type === "bank";
   const metaMissing = !type ? null : !meta.date ? "Pick the business date." : meta.date > today ? "The business date can't be in the future." : needBank && !meta.bank ? "Pick the bank." : needAcct && !meta.account ? "Pick the account number." : null;
+  // Manual upload stays open while the API or scheduled pickup runs, so the same statement can arrive twice (1 Dec).
+  // Before any row is inserted it is checked against rows already loaded for this account and date (PRD 5.4).
+  const CH = { api: "API", auto: "portal bot", sftp: "SFTP", email: "email", manual: "manual upload" };
+  const sameStatement = type === "bank" && meta.account ? [
+    ...(collections.files || []).filter((f) => f.accountNumber === meta.account && f.channel !== "manual" && meta.date === today).map((f) => ({ how: CH[f.channel] || f.channel, state: f.status === "loaded" ? "already loaded" : ["late", "missing"].includes(f.status) ? "not arrived yet" : "being read or held" })),
+    ...(collections.file_track || []).filter((t) => t.accountNumber === meta.account && t.businessDate === meta.date).map((t) => ({ how: t.source === "ui" ? `an upload by ${t.uploadedBy || "a teammate"}` : CH[t.source] || "SFTP", state: t.outcome === "failed" ? "failed" : t.processed ? "already loaded" : "waiting for pickup" })),
+  ] : [];
   const [queue, setQueue] = React.useState([]);
   const [drag, setDrag] = React.useState(false);
   const inputRef = React.useRef(null);
@@ -92,7 +99,7 @@ export default function FileUpload() {
       const rec = { id: uid("upl"), name: f.name, size: f.size, fileType: f.fileType, amc, uploadedBy: personaUser.name, uploadedAt: at, gcsPath, ...details };
       const res = act({ screen: "file_upload", cap: "edit", kind: "file_uploads", patch: rec, audit: { entityLabel: f.name, action: "Upload file", to: gcsPath } });
       if (!res.ok) { toast.error(res.error); return; }
-      act({ screen: "file_upload", cap: "edit", kind: "file_track", patch: { id: uid("ft"), name: f.name, folder: `Uploaded on screen by ${personaUser.name}`, placedAt: at, picked: null, processed: null, outcome: "pending", note: "In GCS — waiting for the next pickup (every 5 min)", amc, source: "ui", fileType: f.fileType, uploadedBy: personaUser.name, gcsPath, ...details } });
+      act({ screen: "file_upload", cap: "edit", kind: "file_track", patch: { id: uid("ft"), name: f.name, folder: `Uploaded on screen by ${personaUser.name}`, placedAt: at, picked: null, processed: null, outcome: "pending", note: "In GCS — waiting for the next pickup (every 5 min). Rows already loaded for this account and date will be skipped", amc, source: "ui", fileType: f.fileType, uploadedBy: personaUser.name, gcsPath, ...details } });
       done += 1;
     });
     if (done) {
@@ -144,6 +151,12 @@ export default function FileUpload() {
             <label>Business date<input type="date" className="input" value={meta.date} max={today} onChange={(e) => setMeta({ ...meta, date: e.target.value })} data-testid="fu-date" /></label>
             <p className="hint">Before a file is processed, the system checks its format and mandatory columns, and that it matches the bank, account and date picked here.</p>
           </div>
+          {sameStatement.length > 0 && (
+            <div className="fu-callout" data-testid="fu-duplicate-note">
+              <Info size={16} />
+              <div><b>This statement may also come in another way.</b> For this account and date: {sameStatement.map((x) => `${x.how} (${x.state})`).join("; ")}. You can still upload it. Before any row is inserted, each one is checked against the rows already loaded for this account and date: rows already loaded are skipped and only new rows are added. If the statement differs from what is loaded, it is held for review as Statement changed.</div>
+            </div>
+          )}
         </>}
 
         <div className="fu-step"><span>{type ? 3 : 2}</span>Drop the file{queue.length ? "s" : ""}</div>

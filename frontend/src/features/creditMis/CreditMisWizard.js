@@ -1,16 +1,16 @@
 import React from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Save, RotateCcw, Send, X, Wand2, Check } from "lucide-react";
 import { useStore } from "@/state/store";
 import { CREDIT_MODES, RECON_TYPES, PAY_MECHANISMS } from "@/lib/constants";
 import { PA_OPTIONS, FEED_OPTIONS, paLabel, feedOptionLabel, normPa } from "@/lib/setupSchema";
-import { BANKS, accountsFor, accountMeta } from "@/mock/bankMaster";
+import { BANKS, accountsFor, accountMeta, subFundOf } from "@/mock/bankMaster";
 import { af, mockValue, pick } from "@/lib/autofill";
 import { DEMO_FILES } from "@/mock/sampleFiles";
 import StepIndicator from "@/components/StepIndicator";
 import FileDropZone from "@/components/FileDropZone";
 import PreviewTable from "@/components/PreviewTable";
-import { ConfirmModal } from "@/components/Modal";
+import { ConfirmModal, Modal } from "@/components/Modal";
 import { Toggle, PasswordInput, Note, VaultNote, SkeletonBlock } from "@/components/bits";
 import { detectFor, buildPreview } from "@/mock/sampleFiles";
 import { FILE_TYPES, isDelimited, SEPARATORS, REVERSAL_CODES, LIABILITY_CATEGORIES, attachmentTypesFor, CAMS_DOMAIN, defaultSchedule } from "@/lib/setupSchema";
@@ -18,9 +18,11 @@ import { PatternTester, ScheduleField, TestConnection, ChangesCard } from "@/fea
 import { maskAccount, uid } from "@/lib/format";
 import { toast } from "sonner";
 import { SentScreen, HowRead } from "@/features/setup/SentScreen";
+import { systemRead, fileChecks, fileKeys, needsFallback, fallbackState, duplicateSetup, manualSetupFor } from "@/lib/setupChecks";
+import { CheckBadge, CopiedNote, AiReadPanel, FallbackPanel, FallbackPopup, DualEntryModal } from "@/features/setup/SetupChecksUI";
 
 const STEPS = [
-  { key: "mode", label: "Mode & Feed" }, { key: "agg", label: "Aggregator & Account" },
+  { key: "mode", label: "Mode & Feed" }, { key: "agg", label: "Account & Sample" },
   { key: "file", label: "File Configuration" }, { key: "modespec", label: "Mode-Specific Details" },
   { key: "proc", label: "Processing options" }, { key: "feed", label: "Feed Option" }, { key: "review", label: "Review & Submit" },
 ];
@@ -31,7 +33,8 @@ function defaults() {
     bankName: "", bankCode: "", accountNumber: "", paCode: "", feedOption: "", payMechanism: "", accountCategory: "Pool",
     schemeCode: "", assetClass: "", fileFormat: "", status: "new", owner: "Priya", rejection: null, lastUpdated: null,
     connection: { url: "", userId: "", _password: "", schedule: defaultSchedule(), fromEmail: "", receiverEmail: "", subject: "", fileNamePattern: "", matchType: "Prefix", zipOption: "none", _zipPassword: "" },
-    fileConfig: { fileFormat: "", separator: "", startRow: "", startColumn: "", instrumentStatus: "", failureReasonCode: "", reversalCode: "", sampleFileName: null, detected: {}, edited: {} },
+    fileConfig: { fileFormat: "", separator: "", startRow: "", startColumn: "", instrumentStatus: "", failureReasonCode: "", reversalCode: "", sampleFileName: null, detected: {}, edited: {}, overrides: {} },
+    fallback: { method: "", fileNamePattern: "" }, copiedFrom: null,
     processing: { dateTimeUpdate: true, reconciliationType: "Subscription", liabilityCategory: "", isActive: true },
   };
 }
@@ -39,7 +42,8 @@ function defaults() {
 export default function CreditMisWizard() {
   const { mode, id } = useParams();
   const nav = useNavigate();
-  const { get, saveDraft, submit } = useStore();
+  const { get, saveDraft, submit, collections } = useStore();
+  const [sp] = useSearchParams();
 
   const isView = mode === "view";
   const initial = React.useMemo(() => {
@@ -50,13 +54,21 @@ export default function CreditMisWizard() {
         const c = JSON.parse(JSON.stringify(rec));
         c.paCode = c.paCode || normPa((c.paCodes || [])[0]);
         if (mode === "edit" && ["active", "inactive"].includes(rec.status)) c.baseline = JSON.parse(JSON.stringify(rec));
-        // Copy setup: everything except the account number.
-        if (mode === "copy") Object.assign(c, { id: uid("cm"), status: "new", rejection: null, accountNumber: "", schemeCode: "", assetClass: "", baseline: null, approved: false, sno: null, remarks: [] });
-        return { ...base, ...c, connection: { ...base.connection, ...c.connection }, fileConfig: { ...base.fileConfig, ...c.fileConfig }, processing: { ...base.processing, ...c.processing } };
+        const fresh = { id: uid("cm"), status: "new", rejection: null, baseline: null, approved: false, sno: null, remarks: [], verifiedFields: {}, verifiedSample: null };
+        const from = { id: rec.id, label: `${paLabel(c.paCode) || c.paCode} · ${rec.bankName} ·${(rec.accountNumber || "").slice(-4)} · ${CREDIT_MODES[rec.feedMode]?.label || rec.feedMode}` };
+        // Copy to another account: same aggregator and file settings, new account and a new sample. Passwords are never copied.
+        if (mode === "copy") Object.assign(c, fresh, { accountNumber: "", schemeCode: "", assetClass: "", copiedFrom: { ...from, how: "copy" },
+          connection: { ...c.connection, passwordSet: false, zipPasswordSet: false }, fileConfig: { ...c.fileConfig, sampleFileName: null, overrides: {} } });
+        // Add channel: same account and aggregator by another route; channel details and file settings start empty.
+        if (mode === "channel") Object.assign(c, fresh, { feedMode: "", connection: base.connection, fileConfig: base.fileConfig, fallback: base.fallback, copiedFrom: { ...from, how: "channel", mode: rec.feedMode } });
+        return { ...base, ...c, fallback: { ...base.fallback, ...(c.fallback || {}) }, connection: { ...base.connection, ...c.connection }, fileConfig: { ...base.fileConfig, ...c.fileConfig, overrides: c.fileConfig?.overrides || {} }, processing: { ...base.processing, ...c.processing } };
       }
     }
+    // Opened from "Set up the fallback next": a Manual feed for the same aggregator and account.
+    if (sp.get("mode")) base.feedMode = sp.get("mode");
+    if (sp.get("bank")) { const a = accountMeta(sp.get("bank"), sp.get("account")); Object.assign(base, { bankName: sp.get("bank"), bankCode: BANKS.find((b) => b.name === sp.get("bank"))?.code || "", accountNumber: a?.accountNumber || "", schemeCode: a?.schemeCode || "", schemeName: a?.schemeName || "", assetClass: a?.assetClass || "", paCode: sp.get("pa") || "" }); }
     return base;
-  }, [id, get, mode]);
+  }, [id, get, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [form, setForm] = React.useState(initial);
   const savedRef = React.useRef(initial);
@@ -69,6 +81,10 @@ export default function CreditMisWizard() {
   const [showPreview, setShowPreview] = React.useState(!!initial.fileConfig.sampleFileName);
   const [confirmReset, setConfirmReset] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
+  const [fallbackPop, setFallbackPop] = React.useState(false);
+  const [dualOpen, setDualOpen] = React.useState(false);
+  const [submitShow, setSubmitShow] = React.useState(false);
+  const [warned, setWarned] = React.useState(() => new Set(initial.reentered || []));
 
   const isApi = form.feedMode === "api";
   const label = `${form.bankName || "New"} · ${form.accountNumber ? maskAccount(form.accountNumber) : "—"}`;
@@ -81,30 +97,53 @@ export default function CreditMisWizard() {
 
   const statusMap = {};
   STEPS.forEach((s, i) => {
-    if (s.key === "modespec" && isApi) statusMap[s.key] = "na";
+    if (s.key === "modespec" && (isApi || !form.feedMode)) statusMap[s.key] = "na";
     else if (errorSteps[i]) statusMap[s.key] = "error";
     else statusMap[s.key] = i === step ? "current" : i < step ? "complete" : "upcoming";
   });
 
   const gotoStep = (i) => { setStep(i); setMaxReached((m) => Math.max(m, i)); window.scrollTo(0, 0); };
-  const next = () => { let n = step + 1; if (STEPS[n]?.key === "modespec" && isApi) n += 1; gotoStep(Math.min(n, STEPS.length - 1)); };
-  const back = () => { let p = step - 1; if (STEPS[p]?.key === "modespec" && isApi) p -= 1; gotoStep(Math.max(p, 0)); };
+  const next = (force) => {
+    const k = STEPS[step].key;
+    const mm = k === "file" ? checks.filter((c) => c.status === "mismatch") : [];
+    if (mm.length && !isView) { const { e, es } = validate(); setErrors(e); setErrorSteps(es); toast.error(`Fix the ${mm.length === 1 ? "value" : `${mm.length} values`} marked with a warning first`); return; }
+    if (k === "agg" && force !== true && !isView && form.accountNumber && needsFallback(form, "credit_config") && fbState === "incomplete" && !form.fallbackAsked) { setFallbackPop(true); return; }
+    let n = step + 1; if (STEPS[n]?.key === "modespec" && (isApi || !form.feedMode)) n += 1; gotoStep(Math.min(n, STEPS.length - 1)); };
+  const back = () => { let p = step - 1; if (STEPS[p]?.key === "modespec" && (isApi || !form.feedMode)) p -= 1; gotoStep(Math.max(p, 0)); };
 
+  // The system reads the sample on its own; nothing it finds is typed into the form (no AI pre-fill).
   const onPickFile = (name) => {
-    setFile({ sampleFileName: name }); setAnalysing(true); setShowPreview(false);
+    setFile({ sampleFileName: name, detected: {}, edited: {} }); setAnalysing(true); setShowPreview(false);
     setTimeout(() => {
-      const d = detectFor(name);
-      if (!d) { setAnalysing(false); setShowPreview(false); toast.error("Could not analyse this file — please use one of the demo files"); return; }
-      setFile({ fileFormat: d.detect.fileType, separator: d.detect.separator || "", startRow: String(d.detect.startRow), startColumn: String(d.detect.startColumn), detected: { fileFormat: true, separator: !!d.detect.separator, startRow: true, startColumn: true }, edited: {} });
-      setAnalysing(false); setShowPreview(true); toast.success("Sample analysed — file settings auto-filled");
+      setAnalysing(false);
+      if (!systemRead(name)) { setShowPreview(false); toast.error("Could not read this file. Please use one of the demo files."); return; }
+      setShowPreview(true); toast.success("Sample read. Enter the file settings; each one is checked against the sample.");
     }, 850);
   };
-
-
+  const sys = systemRead(form.fileConfig.sampleFileName);
+  const checks = form.fileConfig.sampleFileName ? fileChecks(form.fileConfig, sys, fileKeys(form.fileConfig.fileFormat)) : [];
+  const check = (k) => { const c = checks.find((x) => x.key === k); return c ? <CheckBadge c={c} /> : null; };
+  const warnKeys = checks.filter((c) => c.status === "mismatch").map((c) => c.key).join(",");
+  React.useEffect(() => { if (warnKeys) setWarned((w) => new Set([...w, ...warnKeys.split(",")])); }, [warnKeys]);
+  // The account's Manual feed: the mandatory fallback, and where SFTP details are copied from.
+  const manual = manualSetupFor(collections.credit_config, form, "credit_config");
+  const fbState = fallbackState(form, "credit_config", collections.credit_config);
+  React.useEffect(() => {
+    if (!manual || isView || form.feedMode === "manual" || form.sftpFrom?.id === manual.id) return;
+    setForm((f) => ({ ...f, connection: { ...f.connection, fileNamePattern: f.connection.fileNamePattern || manual.connection?.fileNamePattern || "", matchType: manual.connection?.matchType || f.connection.matchType }, sftpFrom: { id: manual.id, label: `${paLabel(manual.paCode) || manual.paCode} · ${manual.bankName} ·${(manual.accountNumber || "").slice(-4)} · Manual`, how: "sftp" } }));
+  }, [manual?.id, form.feedMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const KEYLABEL = { fileType: "File format", separator: "Separator", startRow: "Header row", startColumn: "Header column" };
+  const dualFields = [...warned].filter((k) => KEYLABEL[k]).map((k) => ({ key: k, label: KEYLABEL[k], value: k === "fileType" ? form.fileConfig.fileFormat : form.fileConfig[k] }));
 
   const validate = () => {
     const e = {}, es = {};
+    if (!form.feedMode) { e.feedMode = "Pick how the file reaches CAMS"; es[0] = true; }
     if (!form.bankName) { e.bankName = "Select bank"; es[1] = true; }
+    if (form.copiedFrom?.how === "copy" && form.accountNumber && form.accountNumber === get("credit_config", form.copiedFrom.id)?.accountNumber) { e.accountNumber = "Pick the new account. Copy to another account needs a different account number"; es[1] = true; }
+    const dup = form.accountNumber && form.feedMode ? duplicateSetup(collections.credit_config, form, "credit_config") : null;
+    if (dup) { e.duplicate = `This account already has a ${CREDIT_MODES[form.feedMode]?.label} feed from this aggregator. Use another channel`; es[form.copiedFrom?.how === "channel" ? 0 : 1] = true; }
+    if (!form.fileConfig.sampleFileName) { e.sample = "Add a sample file. Every setting is checked against it"; es[1] = true; }
+    checks.filter((c) => c.status === "mismatch").forEach((c) => { e["mm_" + c.key] = `${KEYLABEL[c.key]} does not match the sample. Fix it to send`; es[2] = true; });
     if (!form.accountNumber) { e.accountNumber = "Select account"; es[1] = true; }
     if (!form.paCode) { e.paCodes = "Select the payment aggregator for this file"; es[1] = true; }
     if (!form.feedOption) { e.feedOption = "Pick the feed option"; es[5] = true; }
@@ -125,8 +164,10 @@ export default function CreditMisWizard() {
   const doSubmit = () => {
     const { e, es } = validate();
     if (Object.keys(es).length) { setErrors(e); setErrorSteps(es); gotoStep(Object.keys(es).map(Number).sort((a, b) => a - b)[0]); toast.error("Please fix the highlighted fields"); return; }
-    setErrors({}); setErrorSteps({}); submit("credit_config", persist(form), label); setSent(true); window.scrollTo(0, 0);
+    setErrors({}); setErrorSteps({});
+    if (dualFields.length) setDualOpen(true); else setSubmitShow(true);
   };
+  const doSend = (reentered) => { submit("credit_config", persist({ ...form, reentered: reentered || [], fallbackMissing: fbState === "incomplete" }), label); setDualOpen(false); setSubmitShow(false); setSent(true); window.scrollTo(0, 0); };
   const doReset = () => { setForm(JSON.parse(JSON.stringify(savedRef.current))); setErrors({}); setErrorSteps({}); toast("Changes reset"); };
 
   const accounts = accountsFor(form.bankName);
@@ -138,7 +179,8 @@ export default function CreditMisWizard() {
     else if (fm === "auto") setConn({ url: "https://dashboard.razorpay.com/app/settlements/export", userId: mockValue("userId"), _password: mockValue("password") });
     else if (fm === "manual") setConn({ fileNamePattern: mockValue("fileNamePattern") + ".csv" });
   };
-  const fillFile = () => { if (!form.fileConfig.sampleFileName) onPickFile(pick(Object.keys(DEMO_FILES).filter((f) => !DEMO_FILES[f].standard))); setFile({ instrumentStatus: "D", failureReasonCode: "R01" }); };
+  // Prototype helper only: types the settings a person would read off the demo file.
+  const fillFile = () => { const f = form.fileConfig.sampleFileName || pick(Object.keys(DEMO_FILES).filter((x) => !DEMO_FILES[x].standard)); if (!form.fileConfig.sampleFileName) onPickFile(f); const d = DEMO_FILES[f].detect; setFile({ fileFormat: d.fileType, separator: d.separator || "", startRow: String(d.startRow), startColumn: String(d.startColumn), instrumentStatus: "D", failureReasonCode: "R01" }); };
   const fillStep = () => {
     const k = STEPS[step].key;
     if (k === "mode") set({ feedMode: pick(Object.keys(CREDIT_MODES)) });
@@ -153,6 +195,7 @@ export default function CreditMisWizard() {
 
   if (sent) return (
     <SentScreen what="The Credit MIS setup for" name={label} edited={!!form.baseline} listPath="/credit-mis" listLabel="Back to Credit MIS"
+      extra={fbState === "incomplete" ? <div className="sent-fallback" data-testid="sent-fallback"><b>This feed still needs its manual fallback.</b><span>Until a Manual feed exists for this account, it is flagged on the dashboard and to your functional manager.</span><button className="btn btn-primary" onClick={() => { const d = { ...defaults(), feedMode: "manual", paCode: form.paCode, bankName: form.bankName, bankCode: form.bankCode, accountNumber: form.accountNumber, schemeCode: form.schemeCode, schemeName: form.schemeName, assetClass: form.assetClass, payMechanism: form.payMechanism, feedOption: form.feedOption }; savedRef.current = d; setForm(d); setWarned(new Set()); setStep(1); setMaxReached(1); setShowPreview(false); setSent(false); nav("/credit-mis/new?mode=manual"); }} data-testid="sent-fallback-go">Set up the Manual fallback now</button></div> : null}
       anotherLabel="Set up another feed" onAnother={() => { const d = defaults(); savedRef.current = d; setForm(d); setStep(0); setMaxReached(0); setShowPreview(false); setSent(false); nav("/credit-mis/new"); }} />
   );
 
@@ -160,27 +203,40 @@ export default function CreditMisWizard() {
     <div data-testid="credit-mis-wizard">
       <div className="page-head"><div>
         <button className="link" onClick={() => nav("/credit-mis")}><ArrowLeft size={14} style={{ verticalAlign: -2 }} /> Back to list</button>
-        <h1 style={{ marginTop: 6 }}>{isView ? "View" : mode === "edit" ? "Edit" : mode === "copy" ? "Copy" : "New"} Credit MIS setup</h1>
+        <h1 style={{ marginTop: 6 }}>{isView ? "View Credit MIS setup" : mode === "edit" ? "Edit Credit MIS setup" : mode === "copy" ? "Copy to another account" : mode === "channel" ? "Add a channel for this feed" : "New Credit MIS setup"}</h1>
       </div></div>
 
       <div className="card wizard">
+        {form.rejection && form.status === "rejected" && (
+          <div className="reject-banner" data-testid="rejection-banner">
+            <div>
+              <h4>Sent back by {form.rejection.by}</h4>
+              <p>{form.rejection.comment}</p>
+              {form.fieldFlags && <ul className="fv-flags" data-testid="field-flags">{Object.values(form.fieldFlags).map((x) => <li key={x.label}><b>{x.label}:</b> {x.comment}</li>)}</ul>}
+            </div>
+          </div>
+        )}
         <StepIndicator steps={STEPS} current={step} status={statusMap} onJump={gotoStep} maxReachable={Math.max(maxReached, step)} />
         <div style={{ padding: "0 24px 8px" }}><span className="af-hint" data-testid="autofill-hint"><Wand2 /> Prototype tip: click any empty field to auto-fill it with sample data</span></div>
         <fieldset className="wiz-body" disabled={isView} style={{ border: 0, margin: 0, minWidth: 0 }}>
           {STEPS[step].key === "mode" && (<>
             <div className="step-title">Mode &amp; Feed</div><p className="step-desc">How are Credit MIS files delivered?</p>
-            <div className="mode-cards">{Object.entries(CREDIT_MODES).map(([k, m]) => (
+            <CopiedNote from={form.copiedFrom} />
+            <div className="mode-cards">{Object.entries(CREDIT_MODES).filter(([k]) => !(form.copiedFrom?.how === "channel" && k === form.copiedFrom.mode)).map(([k, m]) => (
               <button key={k} className={"mode-card" + (form.feedMode === k ? " on" : "")} data-testid={"feed-" + k} onClick={() => set({ feedMode: k })}>
                 <div className="mc-ico"><m.icon size={20} /></div><div><h4>{m.label}</h4><p>{m.desc}</p><div className="req">{m.req}</div></div>
               </button>))}</div>
+            {errors.feedMode && <span className="field-error">{errors.feedMode}</span>}
+            {errors.duplicate && form.copiedFrom?.how === "channel" && <span className="field-error">{errors.duplicate}</span>}
+            {form.feedMode && <FallbackPanel state={form.accountNumber ? fbState : needsFallback(form, "credit_config") ? "pending" : "na"} manual={manual} modeLabel={CREDIT_MODES[form.feedMode]?.label} />}
           </>)}
 
           {STEPS[step].key === "agg" && (<>
-            <div className="step-title">Aggregator &amp; Account</div><p className="step-desc">Link payment aggregators and the collection account.</p>
+            <div className="step-title">Aggregator, account and sample file</div><p className="step-desc">Pick the aggregator and the collection account, then add one real, recent file. The system reads it first; every file setting you enter after this is checked against it.</p>
             <div className="form-grid">
               <div className="field full">
                 <label className="field-label">Payment aggregator (one per file){errors.paCodes && <span className="field-error"> — {errors.paCodes}</span>}</label>
-                <select className={"select" + (errors.paCodes ? " invalid" : "")} value={form.paCode} onChange={(e) => set({ paCode: e.target.value })} data-testid="field-pa">
+                <select className={"select" + (errors.paCodes ? " invalid" : "")} value={form.paCode} disabled={form.copiedFrom?.how === "channel"} onChange={(e) => set({ paCode: e.target.value })} data-testid="field-pa">
                   <option value="">Select aggregator…</option>
                   {PA_OPTIONS.map((o) => <option key={o.code} value={o.code}>{o.label} — {o.code}</option>)}
                 </select>
@@ -191,27 +247,31 @@ export default function CreditMisWizard() {
               <div className="field"><label className="field-label">Account Category</label>
                 <select className="select" value={form.accountCategory} data-testid="field-acc-cat" onChange={(e) => set({ accountCategory: e.target.value })}><option>Pool</option><option>Scheme</option></select></div>
               <div className="field"><label className="field-label">Bank Name</label>
-                <select className={"select" + (errors.bankName ? " invalid" : "")} value={form.bankName} data-testid="field-credit-bank" onFocus={() => { if (!form.bankName) fillAgg(); }} onChange={(e) => { const b = BANKS.find((x) => x.name === e.target.value); set({ bankName: e.target.value, bankCode: b?.code || "", accountNumber: "", schemeCode: "", assetClass: "" }); }}><option value="">Select bank…</option>{BANKS.map((b) => <option key={b.code} value={b.name}>{b.name}</option>)}</select></div>
+                <select className={"select" + (errors.bankName ? " invalid" : "")} value={form.bankName} disabled={form.copiedFrom?.how === "channel"} data-testid="field-credit-bank" onFocus={() => { if (!form.bankName) fillAgg(); }} onChange={(e) => { const b = BANKS.find((x) => x.name === e.target.value); set({ bankName: e.target.value, bankCode: b?.code || "", accountNumber: "", schemeCode: "", assetClass: "" }); }}><option value="">Select bank…</option>{BANKS.map((b) => <option key={b.code} value={b.name}>{b.name}</option>)}</select></div>
               <div className="field"><label className="field-label">Account Number</label>
-                <select className={"select tnum" + (errors.accountNumber ? " invalid" : "")} value={form.accountNumber} disabled={!form.bankName} data-testid="field-credit-account" onFocus={() => { if (!form.accountNumber && accounts.length) { const a = pick(accounts); set({ accountNumber: a.accountNumber, schemeCode: a.schemeCode, assetClass: a.assetClass }); } }} onChange={(e) => { const a = accountMeta(form.bankName, e.target.value); set({ accountNumber: e.target.value, schemeCode: a?.schemeCode || "", assetClass: a?.assetClass || "" }); }}><option value="">{form.bankName ? "Select account…" : "Select bank first"}</option>{accounts.map((a) => <option key={a.accountNumber} value={a.accountNumber}>{maskAccount(a.accountNumber)} — {a.schemeName}</option>)}</select></div>
-              <div className="field"><label className="field-label">Scheme Code</label><input className="input tnum" readOnly value={form.schemeCode} placeholder={form.accountCategory === "Pool" ? "Optional for Pool" : "Auto-filled"} /></div>
+                <select className={"select tnum" + (errors.accountNumber ? " invalid" : "")} value={form.accountNumber} disabled={!form.bankName || form.copiedFrom?.how === "channel"} data-testid="field-credit-account" onFocus={() => { if (!form.accountNumber && accounts.length) { const a = pick(accounts); set({ accountNumber: a.accountNumber, schemeCode: a.schemeCode, assetClass: a.assetClass }); } }} onChange={(e) => { const a = accountMeta(form.bankName, e.target.value); set({ accountNumber: e.target.value, schemeCode: a?.schemeCode || "", schemeName: a?.schemeName || "", assetClass: a?.assetClass || "", fallbackAsked: false }); }}><option value="">{form.bankName ? "Select account…" : "Select bank first"}</option>{accounts.map((a) => <option key={a.accountNumber} value={a.accountNumber}>{maskAccount(a.accountNumber)} — {subFundOf(a.schemeName)}</option>)}</select></div>
+              <div className="field"><label className="field-label">Sub-fund</label><input className="input" readOnly value={subFundOf(form.schemeName || accountMeta(form.bankName, form.accountNumber)?.schemeName)} placeholder={form.accountCategory === "Pool" ? "Optional for Pool" : "From the scheme-bank master"} data-testid="field-credit-subfund" /><span className="muted" style={{ fontSize: 12 }}>From the scheme-bank master. Direct, growth and dividend plans share this deployment.</span></div>
               <div className="field"><label className="field-label">Asset Class</label><input className="input" readOnly value={form.assetClass} placeholder="Auto-filled" /></div>
             </div>
+            <div className="section-title">Sample Credit MIS file</div>
+            <FileDropZone fileName={form.fileConfig.sampleFileName} onPick={onPickFile} onClear={() => { setFile({ sampleFileName: null, detected: {}, edited: {}, overrides: {} }); setShowPreview(false); }} hint="Drop one real, recent file from this aggregator. The system reads it before you go on." />
+            {errors.sample && <span className="field-error">{errors.sample}</span>}
+            {analysing && <div className="analysing"><b>Reading the file</b><SkeletonBlock rows={4} label="Reading the file" /></div>}
+            {!analysing && form.fileConfig.sampleFileName && sys && <AiReadPanel sys={sys} detected={null} />}
+            {detectFor(form.fileConfig.sampleFileName)?.mismatch && showPreview && <div style={{ marginTop: 14 }}><Note kind="warn">The file's name and its content disagree about what kind of file it is. Check you picked the right file.</Note></div>}
           </>)}
 
           {STEPS[step].key === "file" && (<>
-            <div className="step-title">File Configuration</div><p className="step-desc">Drop one real Credit MIS file. The system works out the layout; you check it.</p>
-            <FileDropZone fileName={form.fileConfig.sampleFileName} onPick={onPickFile} onClear={() => { setFile({ sampleFileName: null, detected: {}, edited: {} }); setShowPreview(false); }} />
-            {detectFor(form.fileConfig.sampleFileName)?.mismatch && showPreview && <div style={{ marginTop: 14 }}><Note kind="warn">File extension says <b>XLS</b> but content looks like <b>HTML/CSV</b> — settings pre-filled from content.</Note></div>}
+            <div className="step-title">File Configuration</div><p className="step-desc">Enter the file settings yourself. The system has already read your sample and checks each one: a tick when it agrees, a warning when it does not. Fix every warning to go on.</p>
+            {!form.fileConfig.sampleFileName && <Note kind="warn">No sample file yet. <button className="link" onClick={() => gotoStep(1)}>Add it in Account &amp; Sample</button> so these can be checked.</Note>}
             <HowRead credit />
-            {analysing && <div className="analysing"><b>Reading the file</b><SkeletonBlock rows={4} label="Reading the file" /></div>}
             {showPreview && !analysing && (<>
               <div className="form-grid" style={{ marginTop: 18 }}>
                 <div className="field"><label className="field-label">File Format</label>
-                  <select className="select" value={form.fileConfig.fileFormat} data-testid="field-credit-format" onChange={(e) => { setFile({ fileFormat: e.target.value }); markEdited("fileFormat"); }}>{FILE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
-                {isDelimited(form.fileConfig.fileFormat) && <div className="field"><label className="field-label">File Separator</label><select className={"select" + (errors.separator ? " invalid" : "")} value={form.fileConfig.separator} onChange={(e) => { setFile({ separator: e.target.value }); markEdited("separator"); }}><option value="">Select…</option>{SEPARATORS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select></div>}
+                  <select className="select" value={form.fileConfig.fileFormat} data-testid="field-credit-format" onChange={(e) => { setFile({ fileFormat: e.target.value }); markEdited("fileFormat"); }}><option value="">Select format…</option>{FILE_TYPES.map((t) => <option key={t}>{t}</option>)}</select>{errors.fileFormat && <span className="field-error">{errors.fileFormat}</span>}{check("fileType")}</div>
+                {isDelimited(form.fileConfig.fileFormat) && <div className="field"><label className="field-label">File Separator</label><select className={"select" + (errors.separator ? " invalid" : "")} value={form.fileConfig.separator} onChange={(e) => { setFile({ separator: e.target.value }); markEdited("separator"); }}><option value="">Select…</option>{SEPARATORS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}</select>{check("separator")}</div>}
                 <div className="field"><label className="field-label">Header Position (row, column)</label>
-                  <div style={{ display: "flex", gap: 8 }}><input className="input tnum" style={{ width: 80 }} value={form.fileConfig.startRow} data-testid="field-credit-row" onChange={(e) => { setFile({ startRow: e.target.value }); markEdited("startRow"); }} /><input className="input tnum" style={{ width: 80 }} value={form.fileConfig.startColumn} onChange={(e) => { setFile({ startColumn: e.target.value }); markEdited("startRow"); }} /></div></div>
+                  <div style={{ display: "flex", gap: 8 }}><input className="input tnum" style={{ width: 80 }} value={form.fileConfig.startRow} data-testid="field-credit-row" onChange={(e) => { setFile({ startRow: e.target.value }); markEdited("startRow"); }} /><input className="input tnum" style={{ width: 80 }} value={form.fileConfig.startColumn} onChange={(e) => { setFile({ startColumn: e.target.value }); markEdited("startRow"); }} /></div>{errors.startRow && <span className="field-error">{errors.startRow}</span>}{check("startRow")}{check("startColumn")}</div>
                 <div className="field"><label className="field-label">Instrument Status <span className="muted">(optional)</span></label>
                   <select className="select" value={form.fileConfig.instrumentStatus} data-testid="field-instrument-status" onChange={(e) => setFile({ instrumentStatus: e.target.value, failureReasonCode: e.target.value === "C" ? "" : form.fileConfig.failureReasonCode })}>
                     <option value="">Not selected — use the file's status column</option><option value="C">Credit only</option><option value="D">Debit only</option>
@@ -230,12 +290,13 @@ export default function CreditMisWizard() {
                   </select>
                   <span className="muted" style={{ fontSize: 12 }}>From the Reversal Remarks table. A code in the file always wins.</span></div>
               </div>
-              <PreviewTable {...buildPreview(form.fileConfig.sampleFileName)} maxRows={40} caption="Whole sample — the highlighted row is the header" startColumn={parseInt(form.fileConfig.startColumn, 10) || 1} headerIdx={(parseInt(form.fileConfig.startRow, 10) || buildPreview(form.fileConfig.sampleFileName).headerIdx + 1) - 1} onPickRow={isView ? undefined : (i) => { setFile({ startRow: String(i + 1) }); markEdited("startRow"); }} />
+              <PreviewTable {...buildPreview(form.fileConfig.sampleFileName)} maxRows={40} caption={form.fileConfig.startRow ? "Whole sample. The highlighted row is the header row you entered" : "Whole sample. Click the row that holds the column names, or type it"} startColumn={parseInt(form.fileConfig.startColumn, 10) || 1} headerIdx={(parseInt(form.fileConfig.startRow, 10) || 0) - 1} onPickRow={isView ? undefined : (i) => { setFile({ startRow: String(i + 1) }); markEdited("startRow"); }} />
             </>)}
           </>)}
 
           {STEPS[step].key === "modespec" && (<>
-            <div className="step-title">Mode-Specific Details — {CREDIT_MODES[form.feedMode].label}</div><p className="step-desc">Delivery details for the selected feed mode.</p>
+            <div className="step-title">Mode-Specific Details — {CREDIT_MODES[form.feedMode]?.label}</div><p className="step-desc">Delivery details for the selected feed mode.</p>
+            <CopiedNote from={form.sftpFrom} />
             {form.feedMode === "email" && (<>
               <div className="form-grid">
                 <div className="field"><label className="field-label">From Email ID</label><input className="input" value={form.connection.fromEmail} onChange={(e) => setConn({ fromEmail: e.target.value })} data-testid="field-from-email" {...A("fromEmail", form.connection.fromEmail, (v) => setConn({ fromEmail: v }))} /></div>
@@ -292,9 +353,17 @@ export default function CreditMisWizard() {
 
           {STEPS[step].key === "review" && (<div data-testid="credit-review">
             <div className="step-title">Review &amp; Submit</div><p className="step-desc">Verify all details before submitting.</p>
+            <CopiedNote from={form.copiedFrom} />
             <ChangesCard base={form.baseline} cur={form} />
+            <div className="sc-review" data-testid="credit-review-checks">
+              <h4>Checked against the sample{form.fileConfig.sampleFileName ? ` (${form.fileConfig.sampleFileName})` : ""}</h4>
+              {checks.length === 0 && <p className="muted">No sample yet.</p>}
+              {checks.map((c) => <CheckBadge key={c.key} c={c} compact />)}
+              {dualFields.length > 0 && <div className="sc-badge unverified"><span className="sc-line">{dualFields.length} field{dualFields.length > 1 ? "s" : ""} showed a warning earlier. You will type {dualFields.length > 1 ? "them" : "it"} again when you send.</span></div>}
+            </div>
+            <FallbackPanel compact state={fbState} manual={manual} modeLabel={CREDIT_MODES[form.feedMode]?.label} />
             <div className="review-grid">
-              <div className="rev-card"><div className="rc-head"><h4>Mode &amp; Feed</h4><button className="link" onClick={() => gotoStep(0)}>Edit</button></div><div className="rc-body"><div className="rev-row"><span className="k">Feed Mode</span><span className="v">{CREDIT_MODES[form.feedMode].label}</span></div></div></div>
+              <div className="rev-card"><div className="rc-head"><h4>Mode &amp; Feed</h4><button className="link" onClick={() => gotoStep(0)}>Edit</button></div><div className="rc-body"><div className="rev-row"><span className="k">Feed Mode</span><span className="v">{CREDIT_MODES[form.feedMode]?.label || "—"}</span></div></div></div>
               <div className="rev-card"><div className="rc-head"><h4>Aggregator &amp; Account</h4><button className="link" onClick={() => gotoStep(1)}>Edit</button></div><div className="rc-body"><div className="rev-row"><span className="k">Bank</span><span className="v">{form.bankName || "—"}</span></div><div className="rev-row"><span className="k">Account</span><span className="v tnum">{form.accountNumber ? maskAccount(form.accountNumber) : "—"}</span></div><div className="rev-row"><span className="k">Payment aggregator</span><span className="v">{form.paCode ? paLabel(form.paCode) : "—"}</span></div><div className="rev-row"><span className="k">Feed option</span><span className="v">{feedOptionLabel(form.feedOption)}</span></div><div className="rev-row"><span className="k">Category</span><span className="v">{form.accountCategory}</span></div></div></div>
               <div className="rev-card"><div className="rc-head"><h4>File Configuration</h4><button className="link" onClick={() => gotoStep(2)}>Edit</button></div><div className="rc-body"><div className="rev-row"><span className="k">Sample File</span><span className="v">{form.fileConfig.sampleFileName || "—"}</span></div><div className="rev-row"><span className="k">Format</span><span className="v">{form.fileConfig.fileFormat || "—"}</span></div><div className="rev-row"><span className="k">Header</span><span className="v tnum">{form.fileConfig.startRow},{form.fileConfig.startColumn}</span></div><div className="rev-row"><span className="k">Instrument Status</span><span className="v">{form.fileConfig.instrumentStatus || "Not selected"}</span></div><div className="rev-row"><span className="k">Reversal code</span><span className="v">{form.fileConfig.reversalCode || "—"} (file first)</span></div><div className="rev-row"><span className="k">Failure Reason</span><span className="v">{form.fileConfig.failureReasonCode || "—"}</span></div></div></div>
               <div className="rev-card"><div className="rc-head"><h4>Processing Controls</h4><button className="link" onClick={() => gotoStep(4)}>Edit</button></div><div className="rc-body"><div className="rev-row"><span className="k">Recon Type</span><span className="v">{form.processing.reconciliationType}{form.processing.liabilityCategory ? " · " + form.processing.liabilityCategory : ""}</span></div><div className="rev-row"><span className="k">Is Active</span><span className="v">{form.processing.isActive ? "Yes" : "No"}</span></div></div></div>
@@ -315,6 +384,12 @@ export default function CreditMisWizard() {
       </div>
 
       {confirmReset && <ConfirmModal id="credit-reset-modal" title="Reset configuration?" danger confirmLabel="Reset" message="Are you sure you want to reset? All unsaved changes will be discarded." onConfirm={doReset} onClose={() => setConfirmReset(false)} />}
+      {submitShow && <Modal id="credit-submit-modal" title="Send for approval?" onClose={() => setSubmitShow(false)} footer={<><button className="btn btn-ghost" onClick={() => setSubmitShow(false)}>Cancel</button><button className="btn btn-primary" onClick={() => doSend([])} data-testid="credit-submit-ok"><Send size={15} /> Send</button></>}><p>A teammate checks this setup. Once approved it is used from the next file received.</p></Modal>}
+      {dualOpen && <DualEntryModal fields={dualFields} onCancel={() => setDualOpen(false)} onConfirm={(keys) => doSend(keys)} />}
+      {fallbackPop && <FallbackPopup modeLabel={CREDIT_MODES[form.feedMode]?.label} account={`${paLabel(form.paCode) || "this aggregator"} · ${form.bankName} ${maskAccount(form.accountNumber)}`}
+        onPlan={() => { set({ fallbackAsked: true, fallbackPlanned: true }); setFallbackPop(false); setTimeout(() => next(true), 0); }}
+        onLater={() => { set({ fallbackAsked: true }); setFallbackPop(false); setTimeout(() => next(true), 0); }}
+        onClose={() => setFallbackPop(false)} />}
       {confirmCancel && <ConfirmModal id="credit-cancel-modal" title="Discard changes?" danger confirmLabel="Discard & leave" message="You have unsaved changes. Leaving now will discard them. Continue?" onConfirm={() => nav("/credit-mis")} onClose={() => setConfirmCancel(false)} />}
     </div>
   );
