@@ -446,3 +446,6 @@ table.sp th { color: var(--text-3) !important; font-weight: var(--fw-medium) !im
 /* Home tiles: the number sits right under its label, so tiles in a row line up */
 .now-tile b { margin-top: var(--sp-2) !important; }
 .now { align-items: stretch; gap: var(--sp-3) !important; margin-bottom: var(--sp-6) !important; }
+
+/* Bank statement setup: values the system read from the sample file (editable) */
+.from-file { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; background: hsl(var(--primary) / .12); color: hsl(var(--primary)); vertical-align: middle; }

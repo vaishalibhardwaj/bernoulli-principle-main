@@ -224,6 +224,7 @@ export const PRIMARY_USERS = [
     designation: "Functional Manager — Reconciliation & Brokerage",
     role: "authoriser",
     roles: ["role_functional_manager"],
+    mobileAccess: true,
     status: "active",
     lastLogin: new Date(now - 30 * 60 * 1000).toISOString(),
     createdAt: new Date(now - 300 * day).toISOString(),

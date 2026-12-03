@@ -1,4 +1,5 @@
 import React from "react";
+import RowAction from "@/components/RowAction";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Plus, Search, AlertTriangle, Hourglass, FilePen, CheckCircle2, Eye, Pencil, Copy, ArrowRight, Download, FileSpreadsheet } from "lucide-react";
 import { useStore } from "@/state/store";
@@ -45,6 +46,7 @@ export default function CreditMisLanding() {
   const [tabPick, setTab] = React.useState(() => sp.get("status") || null);
   const [q, setQ] = React.useState("");
   const [paF, setPaF] = React.useState("all");
+  const [typeF, setTypeF] = React.useState("all");
   const [shown, setShown] = React.useState(20);
   const [sel, setSel] = React.useState(null);
   // Three sections. Column mapping and transaction type mapping keep their own permissions.
@@ -65,7 +67,9 @@ export default function CreditMisLanding() {
   const rows = scoped.filter((c) => (tab === "all" || c.status === tab) && matches(c));
   const pas = [...new Set(scoped.map(paOf))].sort((x, y) => paName(x).localeCompare(paName(y)));
   const ORDER = ["rejected", "pending", "draft", "active", "inactive"];
-  const list = rows.filter((c) => paF === "all" || paOf(c) === paF).sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || paName(paOf(x)).localeCompare(paName(paOf(y))));
+  const typeOf = (c) => (c.processing?.reconciliationType === "Liability" ? "Liability" : "Subscription");
+  // Same sort as Bank statements (2 Dec): status first, then most recently updated.
+  const list = rows.filter((c) => (paF === "all" || paOf(c) === paF) && (typeF === "all" || typeOf(c) === typeF)).sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || String(y.lastUpdated || "").localeCompare(String(x.lastUpdated || "")));
 
   const exportCsv = () => {
     const lines = [["Payment aggregator", "Bank", "Account", "Arrives by", "Feed option", "File format", "Status"].join(",")]
@@ -118,10 +122,11 @@ export default function CreditMisLanding() {
       <div className="bs-bar">
         <div className="search bs-search"><Search /><input className="input" placeholder="Search aggregator, bank or last 4 digits" aria-label="Search aggregator, bank or last 4 digits" value={q} onChange={(e) => setQ(e.target.value)} data-testid="credit-search" /></div>
         <Picker value={paF} onChange={(v) => { setPaF(v); setShown(20); }} label="Aggregator" testid="pa-filter" align="right" width={260} options={[{ value: "all", label: "All aggregators", count: pas.length }, ...pas.map((k) => ({ value: k, label: paName(k), count: scoped.filter((c) => paOf(c) === k).length }))]} />
+        <Picker value={typeF} onChange={(v) => { setTypeF(v); setShown(20); }} label="Type" testid="credit-type-filter" align="right" width={220} options={[{ value: "all", label: "All", count: rows.length }, ...["Subscription", "Liability"].map((t) => ({ value: t, label: t, count: rows.filter((c) => typeOf(c) === t).length }))]} />
         <Picker value={tab} onChange={(v) => { setTab(v); setShown(20); }} label="Status" testid="status-filter" align="right" width={250} options={TABS.map(([k, l]) => ({ value: k, label: l, count: count(k) }))} />
       </div>
-      <div className="dl" data-testid="pa-groups" style={{ "--cols": "44px minmax(0, 1.4fr) 150px minmax(0, 1fr) minmax(0, 1fr) 170px 104px 64px" }}>
-        <div className="dl-h" aria-hidden="true"><span /><span>Aggregator · account</span><span>Mode</span><span>Feed</span><span>Account type</span><span>Status</span><span>Updated</span><span /></div>
+      <div className="dl" data-testid="pa-groups" style={{ "--cols": "44px minmax(0, 2fr) minmax(0, 1fr) 200px 80px" }}>
+        <div className="dl-h" aria-hidden="true"><span /><span>Account</span><span>Type</span><span>Status</span><span /></div>
         {rows.length === 0 && <div className="dl-empty">{needle ? `Nothing matches “${q}”.` : tab === "rejected" ? "Nothing needs a fix." : "Nothing here yet."}{canEdit && !needle && <button className="link" onClick={() => nav("/credit-mis/new")}>Add a setup</button>}</div>}
         <ul className="rq-list">
           {list.slice(0, shown).map((c) => {
@@ -132,13 +137,14 @@ export default function CreditMisLanding() {
               <li key={c.id}>
                 <button type="button" className="dl-r" onClick={() => setSel(c)} data-testid={"credit-row-" + c.id}>
                   <span className="dl-ic" aria-hidden="true">{paName(paOf(c)).slice(0, 1)}</span>
-                  <span className="dl-main"><b>{paName(paOf(c))}</b><small>{c.bankName} · {maskAccount(c.accountNumber)} · {c.accountCategory}</small></span>
-                  <span className="dl-c"><Mode.icon size={14} /> {SHORT_MODE[c.feedMode]}</span>
-                  <span className="dl-c">{feed}</span>
+                  {/* Account leads; aggregator, mode, feed and last update are small (2 Dec, same as Bank statements). */}
+                  <span className="dl-main acct-lead" title={`${CREDIT_MODES[c.feedMode]?.label || c.feedMode} · ${feed} · updated ${timeAgo(c.lastUpdated)}`}>
+                    <b><span className="tnum">{maskAccount(c.accountNumber)}</span> · {c.bankName}</b>
+                    <small>{paName(paOf(c))} · <Mode.icon size={11} aria-hidden="true" /> {SHORT_MODE[c.feedMode]}{c.formatName ? ` · ${c.formatName}` : ""} · {feed} · {c.accountCategory} · updated {timeAgo(c.lastUpdated)}</small>
+                  </span>
                   <span className="dl-c">{liab ? `Liability · ${c.processing.liabilityCategory}` : "Subscription"}</span>
                   <span className="dl-st"><StatusPill status={c.status} />{fallbackState(c, "credit_config", collections.credit_config) === "incomplete" && <span className="bs-tag fb" title={`Due ${formatDate(fallbackDue(c))} · owner ${c.owner || "—"}`} data-testid="tag-fallback">Fallback missing</span>}</span>
-                  <span className="dl-c muted tnum">{timeAgo(c.lastUpdated)}</span>
-                  <span className="rq-go">View <ArrowRight size={14} /></span>
+                  <RowAction />
                 </button>
               </li>
             );

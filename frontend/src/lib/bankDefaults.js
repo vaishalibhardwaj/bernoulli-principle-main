@@ -16,10 +16,17 @@ export const DEFAULT_FIELDS = [
   { key: "separator", label: "Separator", group: "file" },
   { key: "startRow", label: "Start row", group: "file" },
   { key: "startColumn", label: "Start column", group: "file" },
-  { key: "descendingOrder", label: "Newest transaction first", group: "proc" },
-  { key: "runningBalanceCleanup", label: "Clean the balance text", group: "proc" },
-  { key: "cleanupChars", label: "Characters to remove", group: "proc" },
-  { key: "computeRunningBalance", label: "Work out the running balance", group: "proc" },
+  // 3 Dec: footer rows, newest-first order, balance clean-up (Cr/Dr) and the worked-out running balance are no longer
+  // set by anyone. The system finds where the transactions end, reads the date order, strips Cr/Dr and works out the
+  // running balance on every file (AUTO_READ below).
+];
+/** Done by the system on every file (3 Dec): shown, never set. */
+export const AUTO_READ = [
+  ["Where the transactions end", "The note after the last transaction (totals, \"end of statement\") is found and skipped."],
+  ["Newest or oldest first", "The date order is read from the file, so balances are checked in the right order."],
+  ["Cr and Dr in the balance", "Letters such as Cr or Dr before or after the balance are removed before it is read."],
+  ["Running balance", "Worked out from the transactions and compared with the bank's balance on every row."],
+  ["Several accounts in one file", "Always checked. If a file carries more than one account, you are asked to set up each account separately."],
 ];
 export const DEFAULT_LABEL = Object.fromEntries(DEFAULT_FIELDS.map((f) => [f.key, f.label]));
 
@@ -37,7 +44,7 @@ const at = (n) => new Date(Date.now() - n * day).toISOString();
 const D = (bankName, bankCode, v, sampleFileName, n) => ({
   id: "bd_" + bankCode.toLowerCase(), bankName, bankCode, dummyAccount: `${bankCode} dummy account (not a real account)`,
   formatName: "Standard layout", sampleFileName: sampleFileName || null,
-  fileType: v.fileType, separator: v.separator ?? "", startRow: v.startRow ?? "", startColumn: v.startColumn ?? "",
+  fileType: v.fileType, separator: v.separator ?? "", startRow: v.startRow ?? "", startColumn: v.startColumn ?? "", footerRows: v.footerRows ?? (v.fileType === "MT940" ? "" : "0"),
   descendingOrder: !!v.descendingOrder, runningBalanceCleanup: !!v.cleanupChars, cleanupChars: v.cleanupChars || "", computeRunningBalance: !!v.computeRunningBalance,
   editableFields: v.editableFields || [], editors: v.editors || [],
   version: n, status: "active", updatedBy: "Sparky", updatedAt: at(n * 9), pending: null,
@@ -81,7 +88,7 @@ export function withDefaults(rec, def) {
     if (group === "file") fc[key] = def[key] ?? "";
     else p[key] = def[key];
   });
-  return { ...rec, formatName: rec.formatName || def.formatName, fileConfig: fc, processing: p, defaultId: def.id, defaultVersion: def.version };
+  return { ...rec, fileConfig: fc, processing: p, defaultId: def.id, defaultVersion: def.version };
 }
 
 /** Which fields of a pending default change differ from the live default. */

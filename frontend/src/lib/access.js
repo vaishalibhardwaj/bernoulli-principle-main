@@ -124,6 +124,9 @@ export const MODULES = [
 ];
 
 export const SCREENS = {};
+/** Menus a manager may open on a phone (2 Dec): dashboards and the No-action review. The super admin changes this in Roles & Access. */
+export const DEFAULT_MOBILE_MENUS = ["command", "no_action_review"];
+export const mobileMenusOf = (collections) => (collections.settings || []).find((x) => x.id === "mobile_menus")?.value || DEFAULT_MOBILE_MENUS;
 MODULES.forEach((m) => m.screens.forEach((s) => { SCREENS[s.key] = { ...s, module: m.key, moduleLabel: m.label }; }));
 export const MODULE_BY_KEY = Object.fromEntries(MODULES.map((m) => [m.key, m]));
 

@@ -14,7 +14,7 @@ import "./userManagement.css";
 import { Modal } from "@/components/Modal";
 import { AMCS, userAmcs, inScope, isDormant, daysSince, BIOMETRIC_LIMIT_DAYS } from "@/lib/org";
 
-import { UserPlus, Search, Download, Shield, Pencil, Power, PowerOff, X, Building2, MoreHorizontal, ChevronDown } from "lucide-react";
+import { UserPlus, Search, Download, Shield, Pencil, Power, PowerOff, X, Building2, MoreHorizontal, ChevronDown, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 
 // Three ID statuses plus one common "Inactive" flag for active IDs that have gone quiet.
@@ -34,6 +34,8 @@ export default function UserManagement() {
     actor,
     addUser,
     updateUser,
+    upsert,
+    addAudit,
     deactivateUser,
     requestReactivation,
     activateOnboardedUser,
@@ -296,10 +298,11 @@ export default function UserManagement() {
                         <span className="dl-main"><b>{highlight(u.name, debouncedSearch)}{isSelf && <em className="um2-you">You</em>}</b><small className="tnum" title={u.designation || undefined}>{highlight(u.empNo, debouncedSearch)}</small></span>
                         <span className="dl-c" data-testid={`amc-${u.id}`}><AmcCell user={u} /></span>
                         <span className="um2-roles">{renderRoles(u)}</span>
-                        <span><span className={"pill pill-" + (st === "active" ? "active" : st === "inactive" ? "rejected" : "pending")} data-testid={`status-${STATUS_PILL[st]}`}><span className="dot" />{STATUS_WORD[st]}</span></span>
+                        <span><span className={"pill pill-" + (st === "active" ? "active" : st === "inactive" ? "rejected" : "pending")} data-testid={`status-${STATUS_PILL[st]}`}><span className="dot" />{STATUS_WORD[st]}</span>{u.mobileAccess && <span className="bs-tag" title="May open the mobile menus on a phone" data-testid={"mobile-" + u.id}><Smartphone size={11} /> Mobile</span>}</span>
                         <span className={"dl-main um2-act" + (quiet ? " warn" : "")}><b>{l1}</b><small>{l2}</small></span>
                         <RowMenu user={u} isSelf={isSelf} canEdit={canEdit} canManageIds={canManageIds} pending={pendingReactivation.has(u.id)}
-                          onEdit={() => { setEditingUser(u); setAddEditOpen(true); }} onDeactivate={() => setDeactivatingUser(u)} onReactivate={() => handleToggleReactivate(u)} />
+                          onEdit={() => { setEditingUser(u); setAddEditOpen(true); }} onDeactivate={() => setDeactivatingUser(u)} onReactivate={() => handleToggleReactivate(u)}
+                          onMobile={() => { upsert("users", { ...u, mobileAccess: !u.mobileAccess }); addAudit({ entityType: "user", entityId: u.id, entityLabel: u.name, action: u.mobileAccess ? "Remove mobile access" : "Allow mobile access", from: u.mobileAccess ? "Mobile" : "Desktop only", to: u.mobileAccess ? "Desktop only" : "Mobile" }); toast.success(`${u.name}: ${u.mobileAccess ? "desktop only" : "mobile access allowed for the mobile menus"}`); }} />
                       </div>
                     </li>
                   );
@@ -373,7 +376,7 @@ function AmcCell({ user }) {
 }
 
 /** Row actions behind one "⋯" button: edit roles, deactivate or request reactivation. */
-function RowMenu({ user, isSelf, canEdit, canManageIds, pending, onEdit, onDeactivate, onReactivate }) {
+function RowMenu({ user, isSelf, canEdit, canManageIds, pending, onEdit, onDeactivate, onReactivate, onMobile }) {
   const pop = usePopover();
   if (!canEdit && !canManageIds) return <span />;
   const run = (fn) => () => { pop.close(); fn(); };
@@ -382,6 +385,7 @@ function RowMenu({ user, isSelf, canEdit, canManageIds, pending, onEdit, onDeact
       <button type="button" ref={pop.btn} className="dl-kebab" onClick={pop.toggle} aria-expanded={pop.open} aria-label={`Actions for ${user.name}`} data-testid={`row-menu-${user.id}`}><MoreHorizontal size={17} /></button>
       <PopoverPanel state={pop} align="right" width={260} className="pop-menu" label={`Actions for ${user.name}`}>
         {canEdit && <button type="button" onClick={run(onEdit)} data-testid={`action-edit-${user.id}`}><Pencil size={14} /> Edit roles and AMC access</button>}
+        {canEdit && <button type="button" onClick={run(onMobile)} data-testid={`action-mobile-${user.id}`}><Smartphone size={14} /> {user.mobileAccess ? "Remove mobile access" : "Allow mobile access (managers)"}</button>}
         {canManageIds && (user.status === "deactivated"
           ? <button type="button" disabled={pending} onClick={run(onReactivate)} data-testid={`action-reactivate-${user.id}`}><Power size={14} /> {pending ? "Reactivation requested" : "Request reactivation"}</button>
           : <button type="button" className="danger" disabled={isSelf} onClick={run(onDeactivate)} data-testid={`action-deactivate-${user.id}`}><PowerOff size={14} /> {isSelf ? "Can't deactivate yourself" : "Deactivate"}</button>)}

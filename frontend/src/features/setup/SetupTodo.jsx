@@ -6,9 +6,7 @@
 import React from "react";
 import { Art } from "@/components/Art";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, FileText, Check, AlertTriangle, ListChecks } from "lucide-react";
-import { fallbackState } from "@/lib/setupChecks";
-import { banksWithDefault } from "@/lib/bankDefaults";
+import { ArrowRight, FileText } from "lucide-react";
 import { useStore } from "@/state/store";
 import { inScope, amcOfAccount } from "@/lib/org";
 import { maskAccount, timeAgo } from "@/lib/format";
@@ -64,7 +62,6 @@ export default function SetupTodo() {
         </div>
       </header>
 
-      <OnboardingChecklist collections={collections} mine={mine} amc={activeAmc} nav={nav} />
 
       <div className="todo-body" key={tab}>
         {tab === "approve" && <ReviewQueue items={approvals.filter((a) => !a.own)} range={range} testid="todo-queue" extra={dates} />}
@@ -72,42 +69,6 @@ export default function SetupTodo() {
         {tab === "fix" && <WorkList extra={dates} list={sentBack} fix when={when} onOpen={(x) => nav(x.path)} />}
       </div>
     </div>
-  );
-}
-
-/**
- * AMC onboarding checklist (1 Dec): what must be true before an AMC's recon setup is complete. Each line is worked out
- * from the setups themselves; a line that is not done opens the place to fix it.
- */
-function OnboardingChecklist({ collections, mine, amc, nav }) {
-  const bank = (collections.bank_config || []).filter((c) => mine(c) && c.status !== "rejected");
-  const credit = (collections.credit_config || []).filter((c) => mine(c) && c.status !== "rejected");
-  const withDefault = banksWithDefault(collections.bank_defaults);
-  const noDefault = [...new Set(bank.map((c) => c.bankName))].filter((b) => !withDefault.includes(b));
-  const noFallback = bank.filter((c) => fallbackState(c, "bank_config", collections.bank_config) === "incomplete").length + credit.filter((c) => fallbackState(c, "credit_config", collections.credit_config) === "incomplete").length;
-  const sentBack = [...(collections.bank_config || []), ...(collections.credit_config || [])].filter((c) => mine(c) && c.status === "rejected").length;
-  const banks = [...new Set(bank.map((c) => c.bankName))];
-  const unmapped = banks.filter((b) => !(collections.bank_mapping || []).some((m) => m.type === "bank" && m.bankName === b && m.status === "active")).length;
-  const items = [
-    ["Every bank this AMC uses has a default setup", noDefault.length, noDefault.length ? `${noDefault.join(", ")}` : null, "/bank-setup?view=defaults"],
-    ["Every automatic setup has a manual (SFTP) fallback", noFallback, noFallback ? `${noFallback} setup${noFallback > 1 ? "s" : ""} missing it` : null, "/bank-setup?fallback=missing"],
-    ["Column mapping is approved for every bank", unmapped, unmapped ? `${unmapped} bank${unmapped > 1 ? "s" : ""} without an approved mapping` : null, "/bank-setup?view=mapping"],
-    ["No setup is waiting to be fixed", sentBack, sentBack ? `${sentBack} sent back` : null, "/bank-setup?status=rejected"],
-  ];
-  const done = items.filter(([, n]) => !n).length;
-  return (
-    <details className="obc" data-testid="onboarding-checklist" open={done < items.length}>
-      <summary><ListChecks size={16} aria-hidden="true" /><b>AMC onboarding checklist{amc ? ` · ${amc}` : ""}</b><span className="tnum">{done} of {items.length} done</span></summary>
-      <ul>
-        {items.map(([t, n, sub, path]) => (
-          <li key={t} className={n ? "todo" : "done"}>
-            {n ? <AlertTriangle size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
-            <span>{t}{sub && <small>{sub}</small>}</span>
-            {n > 0 && <button type="button" className="link" onClick={() => nav(path)}>Fix <ArrowRight size={12} /></button>}
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }
 

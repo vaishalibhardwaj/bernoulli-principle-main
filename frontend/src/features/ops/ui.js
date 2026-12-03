@@ -5,12 +5,13 @@ import { useStore } from "@/state/store";
 /** ₹ in Indian short form: 2.15 Cr, 4.3 L, 12,500 */
 export function inrShort(n) {
   if (n == null) return "—";
+  if (typeof window !== "undefined" && window.__CAMS_MASK) return "₹ ••••"; // mobile: no amounts
   const a = Math.abs(n);
   if (a >= 1e7) return "₹" + (n / 1e7).toFixed(2) + " Cr";
   if (a >= 1e5) return "₹" + (n / 1e5).toFixed(2) + " L";
   return "₹" + Math.round(n).toLocaleString("en-IN");
 }
-export const inr = (n) => (n < 0 ? "−₹" : "₹") + Math.abs(Number(n || 0)).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+export const inr = (n) => (typeof window !== "undefined" && window.__CAMS_MASK) ? "₹ ••••" : (n < 0 ? "−₹" : "₹") + Math.abs(Number(n || 0)).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 export const num = (n) => Number(n || 0).toLocaleString("en-IN");
 
 export function PhaseBadge({ phase, children }) {

@@ -99,7 +99,7 @@ export default function FileUpload() {
       const rec = { id: uid("upl"), name: f.name, size: f.size, fileType: f.fileType, amc, uploadedBy: personaUser.name, uploadedAt: at, gcsPath, ...details };
       const res = act({ screen: "file_upload", cap: "edit", kind: "file_uploads", patch: rec, audit: { entityLabel: f.name, action: "Upload file", to: gcsPath } });
       if (!res.ok) { toast.error(res.error); return; }
-      act({ screen: "file_upload", cap: "edit", kind: "file_track", patch: { id: uid("ft"), name: f.name, folder: `Uploaded on screen by ${personaUser.name}`, placedAt: at, picked: null, processed: null, outcome: "pending", note: "In GCS — waiting for the next pickup (every 5 min). Rows already loaded for this account and date will be skipped", amc, source: "ui", fileType: f.fileType, uploadedBy: personaUser.name, gcsPath, ...details } });
+      act({ screen: "file_upload", cap: "edit", kind: "file_track", patch: { id: uid("ft"), name: f.name, folder: `Uploaded on screen by ${personaUser.name}`, placedAt: at, picked: null, processed: null, outcome: "pending", note: "In GCS — waiting for the next pickup (every 5 min). Rows already loaded for this account and date will be skipped", amc, source: "ui", fileType: f.fileType, uploadedBy: personaUser.name, gcsPath, dupCheck: sameStatement.length ? sameStatement.map((x) => x.how).join(", ") : null, ...details } });
       done += 1;
     });
     if (done) {
@@ -211,7 +211,8 @@ export default function FileUpload() {
                     <td>{f.uploadedBy || "—"}</td>
                     <td>{timeAgo(f.when)}</td>
                     <td><span className="fu-state ok">Uploaded</span></td>
-                    <td><span className={"fu-state " + tone}>{label}</span>{f.outcome === "failed" && f.note && <div className="muted" style={{ fontSize: 12 }}>{f.note}</div>}</td>
+                    <td><span className={"fu-state " + tone}>{label}</span>{f.outcome === "failed" && f.note && <div className="muted" style={{ fontSize: 12 }}>{f.note}</div>}
+                      {f.fileType === "bank" && f.outcome !== "failed" && <div className="muted" style={{ fontSize: 12 }} data-testid="fu-dup-check">{f.dupCheck ? `Duplicate check: also received by ${f.dupCheck}. Rows already loaded are skipped before insert; only new rows are added.` : "Duplicate check before insert: rows already loaded for this account and date are skipped."}</div>}</td>
                   </tr>
                 );
               })}

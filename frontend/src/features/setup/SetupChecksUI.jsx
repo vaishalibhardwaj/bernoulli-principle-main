@@ -37,14 +37,14 @@ export function CheckBadge({ c, compact, locked, bankName }) {
 }
 
 /** Which values the system read from the sample (without showing them), and what it cannot read. */
-export function AiReadPanel({ sys, detected }) {
+export function AiReadPanel({ sys, detected, filled }) {
   const read = [
     ["Bank and account", !!detected], ["File type", !!sys?.fileType], ["Separator", !!sys?.separator],
     ["Start row", !!sys?.startRow], ["Start column", !!sys?.startColumn], ["Date order", sys?.descending != null], ["Balance letters", !!(sys?.affixes || []).length || sys?.balCol >= 0],
   ];
   return (
     <section className="ai-read" data-testid="ai-read">
-      <header><ScanLine size={16} aria-hidden="true" /><div><b>The system has read the sample</b><span>It checks each value you enter. It does not fill anything in for you, so your entry and its reading are two separate checks.</span></div></header>
+      <header><ScanLine size={16} aria-hidden="true" /><div><b>The system has read the sample</b><span>{filled ? "It filled in the bank details it found below. Check each one and change anything that is wrong; every value is still checked against the sample." : "It checks each value you enter. It does not fill anything in for you, so your entry and its reading are two separate checks."}</span></div></header>
       <ul className="ai-read-got">{read.map(([k, ok]) => <li key={k} className={ok ? "ok" : "no"}>{ok ? <Check size={12} /> : <HelpCircle size={12} />}{k}{ok ? "" : ": not shown in this sample"}</li>)}</ul>
       <details className="ai-read-what">
         <summary>What the system can and cannot read</summary>

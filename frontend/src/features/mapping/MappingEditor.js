@@ -229,6 +229,8 @@ export default function MappingEditor() {
                   <input className="input tnum" value={headerIdx + 1} readOnly disabled data-testid="map-header-row" /></div>
                 <div className="field"><label className="field-label">Start column <span className="chip chip-previous">From the bank setup</span></label>
                   <input className="input tnum" value={firstCol} readOnly disabled data-testid="map-start-col" /></div>
+                <div className="field"><label className="field-label">End of the transactions</label>
+                  <input className="input" value="Found by the system" readOnly disabled data-testid="map-footer" /></div>
                 <p className="muted full" style={{ fontSize: 12, margin: 0 }}>These are set once in the bank's setup, so they are view-only here. To change them, edit the bank setup (or ask the super admin, if they come from the bank default).</p>
               </div>
               <PreviewTable rows={preview.rows} headerIdx={headerIdx} maxRows={40} startColumn={firstCol} caption="Whole sample file — the highlighted row is the header, from the bank setup" />

@@ -11,8 +11,8 @@ import { StatusPill } from "@/components/bits";
 import Picker from "@/components/Picker";
 import { toast } from "sonner";
 
-const MATCH = { contains: "Contains", starts: "Starts with", regex: "Pattern (regex)" };
-const TAGS = ["Bank charges", "GST on charges", "Interest credit", "Return / reversal", "Internal transfer", "Other"];
+export const MATCH = { contains: "Contains", starts: "Starts with", regex: "Pattern (regex)" };
+export const TAGS = ["Bank charges", "GST on charges", "Interest credit", "Return / reversal", "Internal transfer", "Other"];
 const test = (rule, text) => {
   const t = String(text).toUpperCase(); const p = rule.pattern.toUpperCase();
   try { return rule.match === "regex" ? new RegExp(rule.pattern, "i").test(text) : rule.match === "starts" ? t.startsWith(p) : t.includes(p); } catch (e) { return false; }

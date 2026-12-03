@@ -141,6 +141,8 @@ function load() {
         // Default bank setups and their super admin (1 Dec) join saved demo state once.
         if (!Array.isArray(parsed.collections.bank_defaults)) parsed.collections.bank_defaults = seedBankDefaults();
         if (!parsed.collections.users.some((u) => u.id === "usr_sparky")) { const sp = seedUsers().find((u) => u.id === "usr_sparky"); if (sp) parsed.collections.users.unshift(sp); }
+        // Mobile access (2 Dec): the functional manager stands in for the managers who may use a phone.
+        parsed.collections.users = parsed.collections.users.map((u) => (u.id === "usr_kavita" && u.mobileAccess === undefined ? { ...u, mobileAccess: true } : u));
         // Sparky is a named persona: no sample roles from other modules.
         parsed.collections.users = parsed.collections.users.map((u) => (u.id === "usr_sparky" ? { ...u, roles: ["role_super_admin", "role_platform_admin"] } : u));
         // Finished tasks are per day: saved demo state from an earlier day starts today with the sample ones.

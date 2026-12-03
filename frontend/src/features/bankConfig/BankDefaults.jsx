@@ -42,15 +42,14 @@ export default function BankDefaults() {
   return (
     <div className="bd" data-testid="bank-defaults">
       <p className="bd-lede">Each bank is set up once by the super admin, on a dummy account. Account setups at that bank take these values and only add what belongs to the account. A change here goes to a teammate and then applies to every account at the bank.</p>
-      <div className="dl" data-testid="bd-list" style={{ "--cols": "minmax(150px, 1.2fr) minmax(170px, 1.4fr) minmax(120px, 1fr) 70px 110px 130px 70px" }}>
-        <div className="dl-h"><span>Bank</span><span>File layout</span><span>Reading switches</span><span>Accounts</span><span>Fields opened</span><span>Status</span><span /></div>
+      <div className="dl" data-testid="bd-list" style={{ "--cols": "minmax(150px, 1.2fr) minmax(200px, 1.8fr) 70px 110px 130px 70px" }}>
+        <div className="dl-h"><span>Bank</span><span>File layout</span><span>Accounts</span><span>Fields opened</span><span>Status</span><span /></div>
         <ul>
           {defs.filter((d) => d.status !== "draft" || d.pending).map((d) => (
             <li key={d.id}>
               <button type="button" className="dl-r" onClick={() => setOpen({ def: d })} data-testid={"bd-row-" + d.bankCode}>
                 <span className="dl-main"><b>{d.bankName}</b><small>Version {d.version} · {d.updatedBy}, {timeAgo(d.updatedAt)}</small></span>
                 <span className="dl-c">{isStandard(d.fileType) ? `${d.fileType} (standard)` : `${d.fileType} · ${showValue("separator", d.separator)} · row ${d.startRow}, col ${d.startColumn}`}</span>
-                <span className="dl-c">{[d.descendingOrder && "Newest first", d.runningBalanceCleanup && `Remove ${d.cleanupChars}`, d.computeRunningBalance && "Balance worked out"].filter(Boolean).join(" · ") || <span className="muted">Standard</span>}</span>
                 <span className="dl-c tnum">{accountsAt(d.bankName)}</span>
                 <span className="dl-c">{(d.editableFields || []).length ? <span className="bs-tag"><Users size={12} /> {d.editableFields.length} for {[(d.editorRoles || []).length && `${d.editorRoles.length} role${d.editorRoles.length > 1 ? "s" : ""}`, (d.editors || []).length && `${d.editors.length} ${d.editors.length > 1 ? "people" : "person"}`].filter(Boolean).join(", ") || "nobody"}</span> : <span className="muted"><Lock size={12} /> None</span>}</span>
                 <span className="dl-st">{d.pending ? <span className="pill pill-pending"><span className="dot" />Change waiting</span> : <span className="pill pill-active"><span className="dot" />Active</span>}</span>

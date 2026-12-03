@@ -1,11 +1,12 @@
 import React from "react";
+import { FieldAccessPanel, MobileMenusPanel } from "./AccessExtras";
 import { ROLE_DEFAULTS, defaultPerms } from "@/lib/access";
 import { useStore } from "@/state/store";
 import { Drawer } from "@/components/Drawer";
 import { MODULES, MODULE_BY_KEY, SCREENS, CAP_LABELS, hasCap } from "@/lib/access";
 import { timeAgo } from "@/lib/format";
 import PermissionMatrix from "./PermissionMatrix";
-import { KeyRound, Plus, Pencil, ShieldCheck, Check, X, Users, Clock, GitCompareArrows, Settings2, Coins, Send, Repeat, Contact, Headset, ShoppingCart, BarChart3, ChevronDown } from "lucide-react";
+import { KeyRound, Plus, Pencil, ShieldCheck, Check, X, Users, Clock, GitCompareArrows, Settings2, Coins, Send, Repeat, Contact, Headset, ShoppingCart, BarChart3, ChevronDown, SlidersHorizontal, Smartphone } from "lucide-react";
 import { AvatarStack } from "@/components/au";
 
 const MODULE_ICON = { recon: GitCompareArrows, admin: ShieldCheck, central_setup: Settings2, brokerage: Coins, posting: Send, sip: Repeat, crms: Contact, support: Headset, purchase: ShoppingCart, mis: BarChart3 };
@@ -18,6 +19,9 @@ import "./userManagement.css";
 const TABS = [
   { key: "roles", label: "Roles", icon: KeyRound },
   { key: "approvals", label: "Access approvals", icon: ShieldCheck },
+  // Super admin only (2 Dec): field-level access by role, and which menus managers may open on a phone.
+  { key: "fields", label: "Field access", icon: SlidersHorizontal, superAdmin: true },
+  { key: "mobile", label: "Mobile menus", icon: Smartphone, superAdmin: true },
 ];
 
 function diffPerms(before = {}, after = {}) {
@@ -92,13 +96,15 @@ export default function RolesAccess() {
       </div>
 
       <div className="segmented tabs-row" style={{ marginBottom: 16 }}>
-        {TABS.map((t) => (
+        {TABS.filter((t) => !t.superAdmin || hasCap(perms, "bank_defaults", "edit")).map((t) => (
           <button key={t.key} className={tab === t.key ? "on" : ""} onClick={() => setTab(t.key)} data-testid={"tab-" + t.key}>
             <t.icon size={14} /> {t.label}{t.key === "approvals" && pending.length > 0 && <span className="count-badge">{pending.length}</span>}
           </button>
         ))}
       </div>
 
+      {tab === "fields" && <FieldAccessPanel />}
+      {tab === "mobile" && <MobileMenusPanel />}
       {tab === "roles" && (
         <>
           <div className="au-bar">
@@ -205,7 +211,7 @@ function RoleCard({ r, holders, canEdit, onEdit }) {
       <div className="rc2-top">
         <span className="au-badge"><Icon size={18} /></span>
         <span className="rc2-name"><b>{r.name}</b><em>{mod?.label}{r.simple && <span className="rc2-priv soft">Simple view</span>}</em></span>
-        {canEdit && r.status === "active" && <button type="button" className="au-arrow" onClick={onEdit} title="Edit role" aria-label={`Edit ${r.name}`} data-testid={"edit-role-" + r.id}><Pencil size={16} /></button>}
+        {canEdit && r.status === "active" && <button type="button" className="au-arrow" onClick={onEdit} title="Edit role" aria-label={`Edit ${r.name}`} data-testid={"edit-role-" + r.id}><Pencil size={14} /> Edit</button>}
       </div>
       {r.status !== "active" && <span className={"au-st " + (r.status === "pending" ? "pending" : "rejected")}>{r.status === "pending" ? "Pending approval" : "Rejected"}</span>}
       <div className="rc2-users">

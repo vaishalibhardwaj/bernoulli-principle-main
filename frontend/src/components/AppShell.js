@@ -15,7 +15,7 @@ import { useStore } from "@/state/store";
 import { userAmcs, inScope, amcOfAccount } from "@/lib/org";
 import { ConfirmModal } from "@/components/Modal";
 import { StateBlock, ScreenBoundary } from "@/components/bits";
-import { navFor, homePath, screenForPath, hasCap, PERSONAS, VERTICALS, screenLabel, MODULES } from "@/lib/access";
+import { navFor, homePath, screenForPath, hasCap, PERSONAS, VERTICALS, screenLabel, MODULES, SCREENS, mobileMenusOf } from "@/lib/access";
 import { toast } from "sonner";
 
 const ICONS = {
@@ -65,7 +65,16 @@ export default function AppShell() {
     if (menuOpen || personaOpen || bellOpen) { window.addEventListener("click", close); return () => window.removeEventListener("click", close); }
   }, [menuOpen, personaOpen, bellOpen]);
 
-  const modules = navFor(perms, simple);
+  // Mobile (2 Dec): managers with the Mobile access flag see only the menus flagged for mobile, with amounts and
+  // investor data hidden; everyone else gets a "use a desktop" screen on a phone.
+  const [isPhone, setIsPhone] = React.useState(() => window.innerWidth < 700);
+  React.useEffect(() => { const h = () => setIsPhone(window.innerWidth < 700); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
+  const mobileOk = isPhone && !!personaUser.mobileAccess;
+  const mobileMenus = mobileMenusOf(collections);
+  window.__CAMS_MASK = mobileOk;
+  React.useEffect(() => { document.body.classList.toggle("mob-safe", mobileOk); }, [mobileOk]);
+  const allModules = navFor(perms, simple);
+  const modules = mobileOk ? allModules.map((m) => { const groups = m.groups.map((g) => ({ ...g, screens: g.screens.filter((x) => mobileMenus.includes(x.key)) })).filter((g) => g.screens.length); return { ...m, groups, count: groups.reduce((n, g) => n + g.screens.length, 0) }; }).filter((m) => m.count > 0) : allModules;
   const [openFolders, setOpenFolders] = React.useState({});
   // The Central Setup Team works across AMCs (users, roles and setups), so it never picks a working AMC.
   // Recon setup pages (Central Setup › Recon): the Central Setup Team works on one AMC at a time here.
@@ -283,7 +292,18 @@ export default function AppShell() {
                 <button className="x" onClick={() => setBannerSeen(true)} aria-label="Dismiss"><span style={{ fontSize: 18 }}>×</span></button>
               </div>
             )}
-            {allowed ? <ScreenBoundary resetKey={loc.pathname}><Outlet /></ScreenBoundary> : (
+            {mobileOk && <nav className="mob-nav" data-testid="mobile-nav">{mobileMenus.filter((k) => SCREENS[k] && hasCap(perms, k, "view")).map((k) => <NavLink key={k} to={SCREENS[k].path} className={({ isActive }) => (isActive ? "on" : "")}>{screenLabel(SCREENS[k], simple)}</NavLink>)}</nav>}
+            {mobileOk && <div className="mob-banner" data-testid="mobile-banner">Mobile view · signed in through CAMS Online with an OTP · amounts and investor details are hidden</div>}
+            {isPhone && !personaUser.mobileAccess ? (
+              <StateBlock art="lock" testid="mobile-desktop-only" title="Please use a desktop">
+                The recon back office works on a desktop. Mobile access is given only to managers, for dashboards and reviews. Nothing was opened or changed.
+              </StateBlock>
+            ) : mobileOk && screen && !mobileMenus.includes(screen.key) ? (
+              <StateBlock art="lock" testid="mobile-not-here" title={`${screenLabel(screen, simple)} is not available on mobile`}
+                action={<button className="btn btn-primary" onClick={() => nav(SCREENS[mobileMenus[0]]?.path || "/command")}>Open a mobile screen</button>}>
+                On a phone you can open only {mobileMenus.map((k) => screenLabel(SCREENS[k], simple)).join(", ")}. Open this screen on a desktop.
+              </StateBlock>
+            ) : allowed ? <ScreenBoundary resetKey={loc.pathname}><Outlet /></ScreenBoundary> : (
               <StateBlock art="lock" testid="no-access" title={`You don't have access to ${screenLabel(screen, simple)}`}
                 action={<button className="btn btn-primary" onClick={() => nav(homePath(perms, simple))}>Go to my home screen</button>}>
                 Access is given per screen through roles. Ask the Central Setup Team to add a role that includes {screen.label}. Nothing on this screen was opened or changed.

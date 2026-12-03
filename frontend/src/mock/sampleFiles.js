@@ -30,6 +30,28 @@ export const DEMO_FILES = {
       "06/04/2026,06/04/2026,UPI-BILLDESK-SIP,,,12500.00,1507500.00\n" +
       "07/04/2026,07/04/2026,BANK CHARGES GST,,118.00,,1507382.00",
   },
+  // 3 Dec: one file that carries two HDFC accounts. The setup asks for a separate setup per account.
+  "hdfc_two_accounts.csv": {
+    kind: "csv",
+    label: "hdfc_two_accounts.csv",
+    size: "31 KB",
+    detect: { fileType: "CSV", separator: ",", startRow: 6, startColumn: 1 },
+    dateSample: "03/04/2026",
+    ambiguousDate: true,
+    status: { style: "separate", note: "Separate Debit and Credit columns — no status column needed" },
+    raw:
+      "HDFC BANK LTD\n" +
+      "Account Statement (several accounts)\n" +
+      "Statement for period: 01/09/2026 to 30/09/2026\n" +
+      "IFSC: HDFC0000010\n" +
+      "---------------------------------------------\n" +
+      "Account No,Txn Date,Value Date,Narration,Debit,Credit,Running Balance\n" +
+      "5100013337,03/04/2026,03/04/2026,UPI-RAZORPAY-SIP-COLLECTION,,25000.00,1425000.00\n" +
+      "5100013337,04/04/2026,04/04/2026,NEFT-CAMSPAY-SUBSCRIPTION,,150000.00,1575000.00\n" +
+      "5100026674,04/04/2026,04/04/2026,UPI-BILLDESK-SIP,,12500.00,612500.00\n" +
+      "5100026674,05/04/2026,05/04/2026,BANK CHARGES GST,118.00,,612382.00\n" +
+      "*** End of statement · 4 transactions ***",
+  },
   "south_indian_bank.xlsx": {
     kind: "xlsx",
     label: "south_indian_bank.xlsx",
@@ -194,4 +216,24 @@ export function detectAccountInSample(fileName) {
     });
   });
   return best && best.total >= 1 && (!/BANK/i.test(best.printedBank) || best.score > 0) ? best : null;
+}
+
+/** Account numbers found in the rows of a sample (3 Dec). More than one means the file covers several accounts. */
+export function accountsInFile(fileName) {
+  const t = sampleTable(fileName);
+  if (!t) return [];
+  const i = t.header.findIndex((h) => /^a\/?c ?no|^account ?(no|number)$/i.test(String(h).trim()));
+  if (i < 0) return [];
+  return [...new Set(t.data.map((r) => (r[i] || "").trim()).filter((x) => /^\d{6,}$/.test(x)))];
+}
+
+/** Where the transactions end (3 Dec): the last row laid out like a transaction; anything after it is a note. */
+export function transactionsEnd(fileName) {
+  const p = buildPreview(fileName);
+  if (!p || p.headerIdx < 0 || DEMO_FILES[fileName].kind === "mt940") return null;
+  const width = (p.rows[p.headerIdx] || []).length;
+  let last = p.headerIdx;
+  p.rows.forEach((r, i) => { if (i > p.headerIdx && r.length >= width - 1 && r.some((c) => c && c.trim())) last = i; });
+  const after = p.rows.slice(last + 1).filter((r) => r.some((c) => c && c.trim()));
+  return { lastRow: last + 1, rows: last - p.headerIdx, note: after.map((r) => r.join(" ").trim()).join(" / ") || null };
 }

@@ -133,7 +133,7 @@ export default function BankConfigLanding() {
                   {/* Account name and number lead; mode, variant, priority and last update are small (1 Dec). */}
                   <span className="dl-main acct-lead" title={`${BANK_MODES[c.downloadMode]?.label || c.downloadMode} · ${c.priority === "high" ? "High priority" : "Normal priority"} · updated ${timeAgo(c.lastUpdated)}`}>
                     <b><span className="tnum">{maskAccount(c.accountNumber)}</span> · {c.schemeName ? subFundOf(c.schemeName) : c.bankName}</b>
-                    <small>{c.bankName} · <Mode.icon size={11} aria-hidden="true" /> {SHORT_MODE[c.downloadMode]}{c.formatName ? ` · ${c.formatName}` : ""}{c.priority === "high" ? <> · <span className="bs-tag prio"><Flag size={10} /> High</span></> : ""} · updated {timeAgo(c.lastUpdated)}</small>
+                    <small>{c.bankName} · <Mode.icon size={11} aria-hidden="true" /> {SHORT_MODE[c.downloadMode]}{c.priority === "high" ? <> · <span className="bs-tag prio"><Flag size={10} /> High</span></> : ""} · updated {timeAgo(c.lastUpdated)}</small>
                   </span>
                   <span className="dl-c">{liab ? `Liability · ${c.processing.liabilityCategory}` : "Subscription"}</span>
                   <span className="dl-st"><StatusPill status={c.status} />{fallbackState(c, "bank_config", collections.bank_config) === "incomplete" && <span className="bs-tag fb" title={`Due ${formatDate(fallbackDue(c))} · owner ${c.owner || "—"}`} data-testid="tag-fallback">Fallback missing</span>}</span>
@@ -160,7 +160,7 @@ function SetupPanel({ c, canEdit, onClose, nav, onVersions }) {
   const keyFacts = facts.filter(([k]) => ["Download mode", "File type", "Schedule", "Subject pattern", "File name pattern", "Reconciliation type", "Direct match", "Compute running balance", "Is active"].includes(k));
   const [all, setAll] = React.useState(false);
   return (
-    <Drawer id="setup-panel" title={`${c.bankName} · ${maskAccount(c.accountNumber)}`} subtitle={`${c.schemeName || ""}${c.formatName ? ` · ${c.formatName}` : ""} · last changed ${formatDate(c.lastUpdated)} by ${c.owner}`} onClose={onClose}
+    <Drawer id="setup-panel" title={`${c.bankName} · ${maskAccount(c.accountNumber)}`} subtitle={`${c.schemeName || ""} · last changed ${formatDate(c.lastUpdated)} by ${c.owner}`} onClose={onClose}
       footer={<div className="bs-panel-actions">
         <button className="btn btn-outline" onClick={() => nav(`/bank-setup/view/${c.id}`)}><Eye size={14} /> Open full setup</button>
         {canEdit && c.status !== "pending" && <button className="btn btn-primary" onClick={() => nav(`/bank-setup/edit/${c.id}`)} data-testid="panel-edit"><Pencil size={14} /> Edit</button>}

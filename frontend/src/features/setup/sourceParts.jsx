@@ -81,7 +81,7 @@ export function ColumnsTab({ type, maps }) {
               <span className="au-meta"><Landmark size={14} /> {n} account{n !== 1 ? "s" : ""}</span>
               <span className={"au-st " + (m.status === "not_started" ? "draft" : m.status)}>{MAP_WORD[m.status] || m.status}</span>
               <span className="au-when">Updated {formatDate(m.lastUpdated)}</span>
-              <button type="button" className="au-round" title={view ? "View" : "Edit columns"} onClick={(e) => { e.stopPropagation(); nav(`/mapping/${type}/${m.id}`); }}>{view ? <Eye size={16} /> : <Pencil size={16} />}</button>
+              <button type="button" className="au-round" title={view ? "View" : "Edit columns"} onClick={(e) => { e.stopPropagation(); nav(`/mapping/${type}/${m.id}`); }}>{view ? <><Eye size={14} /> View</> : <><Pencil size={14} /> Edit</>}</button>
             </div>
           );
         })}
