@@ -56,7 +56,8 @@ export default function CreditMisLanding() {
   // Only the AMC(s) this person is working on.
   const scoped = (collections.credit_config || []).filter((c) => inScope(amcUser, amcOfAccount(c.accountNumber)));
   const toFix = scoped.filter((c) => c.status === "rejected");
-  const tab = tabPick || (toFix.length ? "rejected" : "all");
+  // Credit MIS PRD: four summary cards (All, Active, Inactive, Waiting for approval), All selected by default.
+  const tab = tabPick || "all";
   const pending = scoped.filter((c) => c.status === "pending");
   const drafts = scoped.filter((c) => c.status === "draft");
   const count = (st) => (st === "all" ? scoped.length : scoped.filter((c) => c.status === st).length);
@@ -71,11 +72,16 @@ export default function CreditMisLanding() {
   // Same sort as Bank statements (2 Dec): status first, then most recently updated.
   const list = rows.filter((c) => (paF === "all" || paOf(c) === paF) && (typeF === "all" || typeOf(c) === typeF)).sort((x, y) => ORDER.indexOf(x.status) - ORDER.indexOf(y.status) || String(y.lastUpdated || "").localeCompare(String(x.lastUpdated || "")));
 
+  // Export: every column shown except Edit, only the selected card and filters (Credit MIS PRD).
+  const STATUS_WORD = { active: "Active", inactive: "Inactive", pending: "Waiting for Approval", rejected: "Fix required", draft: "Draft" };
   const exportCsv = () => {
-    const lines = [["Payment aggregator", "Bank", "Account", "Arrives by", "Feed option", "File format", "Status"].join(",")]
-      .concat(rows.map((r) => [`"${paLabel(paOf(r))}"`, `"${r.bankName}"`, maskAccount(r.accountNumber), SHORT_MODE[r.feedMode], `"${feedOptionLabel(r.feedOption)}"`, r.fileConfig?.fileFormat || r.fileFormat, r.status].join(",")));
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = "credit_mis_setups.csv"; a.click();
-    toast.success(`Exported ${rows.length} setups`);
+    const q2 = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Sl. No.", "Bank Name", "Account Number", "Feed Option", "File Format", "Status"].join(",")]
+      .concat(list.map((r, i) => [i + 1, q2(r.bankName), q2(maskAccount(r.accountNumber)), q2(feedOptionLabel(r.feedOption)), q2(r.fileConfig?.fileFormat || r.fileFormat), q2(STATUS_WORD[r.status] || r.status)].join(",")));
+    const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+    const name = `Credit_MIS_Summary_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.csv`;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = name; a.click();
+    toast.success(`Exported ${list.length} setups`);
   };
 
   return (
@@ -92,18 +98,14 @@ export default function CreditMisLanding() {
       </nav>
 
       {view === "mapping" ? <MappingSummary embedded type="credit" /> : view === "types" ? <StatusStandardisation embedded /> : <>
-      {/* 1 — What needs me */}
-      <div className="bs-queue" data-testid="work-queue">
-        {[
-          ["rejected", "Fix required", toFix.length, AlertTriangle, "bad"],
-          ["pending", "Pending approval", canApprove ? pending.filter((c) => c.owner !== personaUser.name.split(" ")[0]).length : pending.length, Hourglass, "warn"],
-          ["draft", "Drafts", drafts.length, FilePen, "info"],
-        ].map(([k, l, n, Icon, tone]) => (
-          <button key={k} className={"bs-q tone-" + tone + (tab === k ? " on" : "") + (n ? "" : " zero")} onClick={() => setTab(tab === k ? "all" : k)} data-testid={"queue-" + k}>
+      {/* 1 — Summary cards: one selected at a time; they filter the list, the search and the export */}
+      <div className="bs-queue" data-testid="summary-cards">
+        {[["all", "All", scoped.length, FileSpreadsheet, "info"], ["active", "Active", count("active"), CheckCircle2, "ok"], ["inactive", "Inactive", count("inactive"), FilePen, "info"], ["pending", "Waiting for approval", pending.length, Hourglass, "warn"]].map(([k, l, n, Icon, tone]) => (
+          <button key={k} type="button" className={"bs-q tone-" + tone + (tab === k ? " on" : "") + (n ? "" : " zero")} onClick={() => { setTab(k); setShown(20); }} aria-pressed={tab === k} data-testid={"card-" + k}>
             <Icon size={16} /><span>{l}</span><b className="fx-num">{n}</b>
           </button>
         ))}
-        {toFix.length + pending.length + drafts.length === 0 && <span className="bs-calm"><CheckCircle2 size={15} /> Nothing needs you here</span>}
+        {toFix.length > 0 && <button type="button" className={"bs-q tone-bad" + (tab === "rejected" ? " on" : "")} onClick={() => setTab("rejected")} data-testid="queue-rejected"><AlertTriangle size={16} /><span>Fix required</span><b className="fx-num">{toFix.length}</b></button>}
       </div>
 
       {canEdit && toFix.length > 0 && tab !== "pending" && tab !== "draft" && (

@@ -13,7 +13,7 @@ import { Toggle, PasswordInput, Note, VaultNote } from "@/components/bits";
 import { detectFor, buildPreview, detectAccountInSample, accountsInFile, transactionsEnd } from "@/mock/sampleFiles";
 import { ACCOUNTS } from "@/mock/bankMaster";
 import MappingStep, { mappingProblems, emptyMapping } from "./MappingStep";
-import { LIABILITY_CATEGORIES } from "@/lib/setupSchema";
+import { LIABILITY_CATEGORIES, PA_OPTIONS } from "@/lib/setupSchema";
 import { FILE_TYPES, STANDARD_FORMATS, isStandard, isDelimited, SEPARATORS, sepLabel, attachmentTypesFor, CAMS_DOMAIN, exampleFileNames, exampleSubjects, extFor, defaultSchedule, scheduleText, scheduleProblems } from "@/lib/setupSchema";
 import { PatternTester, ScheduleField, TestConnection, ChangesCard } from "@/features/setup/SetupBits";
 import { maskAccount, formatDate, uid } from "@/lib/format";
@@ -246,6 +246,8 @@ export default function BankConfigWizard() {
     checks.filter((c) => c.status === "mismatch").forEach((c) => { e["mm_" + c.key] = `${DEFAULT_LABEL[c.key] || c.key} ${(c.against || []).includes("default") && !(c.against || []).includes("sample") ? `differs from the ${form.bankName} default` : "does not match the sample"}. Fix it to send`; es[I.file] = true; });
     if (many.length > 1) { e.multi = `The sample has ${many.length} bank accounts. Use a statement for one account; set up each account separately`; es[I.bank] = true; }
     mapIssues.forEach((x, i) => { e["map_" + i] = x; es[I.map] = true; });
+    if (form.processing.paSettlement && !form.processing.paCode) { e.paCode = "Pick the aggregator that settles into this account"; es[I.proc] = true; }
+    if (form.processing.paSettlement && !form.processing.merchantId) { e.merchantId = "Enter the merchant ID"; es[I.proc] = true; }
     return { e, es };
   };
 
@@ -489,6 +491,10 @@ export default function BankConfigWizard() {
                         <div className="field full"><VaultNote /></div>
                       </>
                     )}
+                    {/* Legacy recon_bank_pwd_expiration_setup: portals force a new password every 30 to 90 days. Alerts 15, 7 and 1 day before. */}
+                    <div className="field"><label className="field-label">Portal password valid until <span className="muted">(optional)</span></label>
+                      <input type="date" className="input" value={form.connection.passwordValidUntil || ""} disabled={isView} onChange={(e) => setConn({ passwordValidUntil: e.target.value })} data-testid="field-pwd-valid" />
+                      <span className="muted" style={{ fontSize: 12 }}>Central Setup is alerted 15, 7 and 1 day before, so the pull does not stop when the bank forces a new password.</span></div>
                     {!isView && <ScheduleField value={form.connection.schedule} onChange={(v) => setConn({ schedule: v })} disabled={locked("schedule")} />}
                     {isView && <div className="field full"><label className="field-label">Pull schedule</label><span>{scheduleText(form.connection.schedule)}</span></div>}
                   </div>
@@ -533,7 +539,18 @@ export default function BankConfigWizard() {
                 )}
                 {[
                   ["directMatch", "Direct match", "Turn on only for UPI collection accounts. The direct match job then runs on these accounts alone instead of every account, which keeps it fast."],
+                  ["incremental", "Bank sends only new rows", "Turn on when each file from this bank holds only the rows since the last file, not the whole day again (legacy is_incremental). Rows already stored are skipped and the start-of-file check is not applied."],
+                  ["paSettlement", "Receives aggregator settlements", "Turn on when a payment aggregator settles into this account, so its bank credits can be tied to the aggregator's Credit MIS rows."],
                 ].map(procRow)}
+                {form.processing.paSettlement && (
+                  <div className="toggle-sub" data-testid="pa-settlement">
+                    <label className="field-label">Aggregator</label>
+                    <select className={"select" + (errors.paCode ? " invalid" : "")} style={{ maxWidth: 240 }} disabled={isView} value={form.processing.paCode || ""} onChange={(e) => setProc({ paCode: e.target.value })} data-testid="field-pa-code"><option value="">Select…</option>{PA_OPTIONS.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select>
+                    <label className="field-label" style={{ marginTop: 8 }}>Merchant ID</label>
+                    <input className={"input" + (errors.merchantId ? " invalid" : "")} style={{ maxWidth: 240 }} disabled={isView} value={form.processing.merchantId || ""} onChange={(e) => setProc({ merchantId: e.target.value.trim() })} placeholder="As the aggregator shows it" data-testid="field-merchant-id" />
+                    {(errors.paCode || errors.merchantId) && <span className="field-error">{errors.paCode || errors.merchantId}</span>}
+                  </div>
+                )}
                 <div className="toggle-row" data-testid="priority-row">
                   <div className="tr-txt"><b>Download priority</b><span>Pick High for the 10–15 accounts that matter most. Within the download window (e.g. every 15 min from 7:00 AM to 9:00 PM) high-priority accounts are fetched first, the rest after. {highCount} account{highCount !== 1 ? "s are" : " is"} High today.</span></div>
                   <div className="sw-wrap segmented">{["high", "low"].map((v) => <button key={v} disabled={isView || locked("priority")} className={form.priority === v ? "on" : ""} onClick={() => set({ priority: v })} data-testid={"priority-" + v}>{v === "high" ? "High" : "Low"}</button>)}</div>

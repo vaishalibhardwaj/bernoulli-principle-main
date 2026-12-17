@@ -141,6 +141,7 @@ export default function CreditMisWizard() {
     if (!manual || isView || form.feedMode === "manual" || form.sftpFrom?.id === manual.id) return;
     setForm((f) => ({ ...f, connection: { ...f.connection, fileNamePattern: f.connection.fileNamePattern || manual.connection?.fileNamePattern || "", matchType: manual.connection?.matchType || f.connection.matchType }, sftpFrom: { id: manual.id, label: `${paLabel(manual.paCode) || manual.paCode} · ${manual.bankName} ·${(manual.accountNumber || "").slice(-4)} · Manual`, how: "sftp" } }));
   }, [manual?.id, form.feedMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const splitList = (v, sep = ",") => String(v || "").split(sep).map((x) => x.trim()).filter(Boolean);
   const KEYLABEL = { fileType: "File format", separator: "Separator", startRow: "Header row", startColumn: "Header column" };
   const dualFields = [...warned].filter((k) => KEYLABEL[k]).map((k) => ({ key: k, label: KEYLABEL[k], value: k === "fileType" ? form.fileConfig.fileFormat : form.fileConfig[k] }));
 
@@ -160,8 +161,28 @@ export default function CreditMisWizard() {
     if (!form.fileConfig.startRow) { e.startRow = "Header position required"; es[2] = true; }
     if (isDelimited(form.fileConfig.fileFormat) && !form.fileConfig.separator) { e.separator = "File separator required"; es[2] = true; }
     if (form.feedMode === "email") {
-      if (form.connection.receiverEmail && !form.connection.receiverEmail.toLowerCase().endsWith(CAMS_DOMAIN)) { e.receiverEmail = `Receiver must be a CAMS mailbox (${CAMS_DOMAIN})`; es[3] = true; }
+      // Credit MIS PRD, email rules: trigger decides how many senders; every value trimmed, checked, no repeats.
+      const EM = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
+      const senders = splitList(form.connection.fromEmail); const subjects = splitList(form.connection.subject, ";");
+      if (!senders.length) e.fromEmail = "Sender email ID is required.";
+      else if (senders.some((x) => !EM.test(x))) e.fromEmail = "Enter a valid email ID.";
+      else if (new Set(senders.map((x) => x.toLowerCase())).size !== senders.length) e.fromEmail = "The same sender is entered twice.";
+      else if ((form.connection.trigger || "auto") === "auto" && senders.length !== 1) e.fromEmail = "Auto trigger takes exactly one sender. Use Manual trigger for more.";
+      const rcv = (form.connection.receiverEmail || "").trim();
+      if (!rcv) e.receiverEmail = "Receiver email ID is required.";
+      else if (!EM.test(rcv)) e.receiverEmail = "Enter a valid email ID.";
+      else if (!rcv.toLowerCase().endsWith(CAMS_DOMAIN)) e.receiverEmail = `Receiver must be a CAMS mailbox (${CAMS_DOMAIN})`;
+      if (!subjects.length) e.subject = "Email subject is required.";
+      else if (subjects.some((x) => x.replace(/%/g, "").length < 5)) e.subject = "Each subject needs at least 5 characters.";
+      else if (new Set(subjects.map((x) => x.toLowerCase())).size !== subjects.length) e.subject = "The same subject is entered twice.";
+      ["fromEmail", "receiverEmail", "subject"].forEach((k) => { if (e[k]) es[3] = true; });
       if (form.connection.zipOption === "zippw" && !form.connection._zipPassword && !form.connection.zipPasswordSet) { e.zipPassword = "ZIP password required"; es[3] = true; }
+    }
+    if (["email", "manual"].includes(form.feedMode)) {
+      const fp = (form.connection.fileNamePattern || "").trim();
+      const taken = (collections.credit_config || []).some((c) => c.id !== form.id && c.feedMode === form.feedMode && (c.connection?.fileNamePattern || "").trim().toLowerCase() === fp.toLowerCase() && c.paCode === form.paCode && c.accountNumber !== form.accountNumber);
+      const msg = !fp ? "File Name Pattern is required." : fp.length < 3 ? "Minimum 3 characters are required." : fp.length > 50 || !/^[A-Za-z0-9_\- .%()]+$/.test(fp) ? "Invalid File Name Pattern." : taken ? "File Name Pattern already exists." : null;
+      if (msg) { e.fileNamePattern = msg; es[3] = true; }
     }
     if (form.processing.reconciliationType === "Liability" && !form.processing.liabilityCategory) { e.liabilityCategory = "Pick the liability category"; es[4] = true; }
     return { e, es };
@@ -312,11 +333,12 @@ export default function CreditMisWizard() {
             <CopiedNote from={form.sftpFrom} />
             {form.feedMode === "email" && (<>
               <div className="form-grid">
-                <div className="field"><label className="field-label">From Email ID</label><input className="input" value={form.connection.fromEmail} onChange={(e) => setConn({ fromEmail: e.target.value })} data-testid="field-from-email" {...A("fromEmail", form.connection.fromEmail, (v) => setConn({ fromEmail: v }))} /></div>
+                <div className="field"><label className="field-label">Trigger</label><select className="select" value={form.connection.trigger || "auto"} onChange={(e) => setConn({ trigger: e.target.value })} data-testid="field-trigger"><option value="auto">Auto trigger (one sender)</option><option value="manual">Manual trigger (one or more senders)</option></select></div>
+                <div className="field"><label className="field-label">{(form.connection.trigger || "auto") === "manual" ? "Sender email IDs (comma separated)" : "Sender email ID"}</label><input className={"input" + (errors.fromEmail ? " invalid" : "")} value={form.connection.fromEmail} onChange={(e) => setConn({ fromEmail: e.target.value })} onBlur={(e) => setConn({ fromEmail: splitList(e.target.value).join(", ") })} data-testid="field-from-email" {...A("fromEmail", form.connection.fromEmail, (v) => setConn({ fromEmail: v }))} />{errors.fromEmail && <span className="field-error">{errors.fromEmail}</span>}</div>
                 <div className="field"><label className="field-label">Receiver Email ID <span className="muted">(CAMS mailbox)</span></label><input className={"input" + (errors.receiverEmail ? " invalid" : "")} value={form.connection.receiverEmail} data-testid="field-receiver-email" onChange={(e) => setConn({ receiverEmail: e.target.value })} {...A("receiverEmail", form.connection.receiverEmail, (v) => setConn({ receiverEmail: v }))} />{errors.receiverEmail && <span className="field-error">{errors.receiverEmail}</span>}</div>
-                <div className="field full"><label className="field-label">Email Subject <span className="muted">— % for the part that changes daily</span></label><input className="input" value={form.connection.subject} data-testid="field-email-subject" onChange={(e) => setConn({ subject: e.target.value })} {...A("subject", form.connection.subject, (v) => setConn({ subject: v + "%" }))} />
+                <div className="field full"><label className="field-label">Email Subject <span className="muted">— % for the part that changes daily</span></label><input className={"input" + (errors.subject ? " invalid" : "")} value={form.connection.subject} data-testid="field-email-subject" onChange={(e) => setConn({ subject: e.target.value })} {...A("subject", form.connection.subject, (v) => setConn({ subject: v + "%" }))} />{errors.subject ? <span className="field-error">{errors.subject}</span> : <span className="muted" style={{ fontSize: 12 }}>At least 5 characters. Separate more than one subject with a semicolon.</span>}
                   <PatternTester pattern={form.connection.subject} kind="like" names={[`${(form.connection.subject || "Daily Collection MIS").replace(/%/g, "")} 20-10-2026`, `${(form.connection.subject || "Daily Collection MIS").replace(/%/g, "")} 21-10-2026`, "RE: Settlement query"]} label="Recent subjects" /></div>
-                <div className="field"><label className="field-label">File Name Pattern</label><input className="input" value={form.connection.fileNamePattern} data-testid="field-file-pattern" onChange={(e) => setConn({ fileNamePattern: e.target.value })} placeholder="CreditMIS_" {...A("fileNamePattern", form.connection.fileNamePattern, (v) => setConn({ fileNamePattern: v }))} /></div>
+                <div className="field"><label className="field-label">File Name Pattern</label><input className={"input" + (errors.fileNamePattern ? " invalid" : "")} value={form.connection.fileNamePattern} data-testid="field-file-pattern" maxLength={50} onChange={(e) => setConn({ fileNamePattern: e.target.value })} placeholder="CreditMIS_" {...A("fileNamePattern", form.connection.fileNamePattern, (v) => setConn({ fileNamePattern: v }))} />{errors.fileNamePattern ? <span className="field-error">{errors.fileNamePattern}</span> : <span className="muted" style={{ fontSize: 12 }}>3 to 50 characters: letters, numbers, _ - . space</span>}</div>
                 <div className="field"><label className="field-label">Match Type</label><select className="select" value={form.connection.matchType} onChange={(e) => setConn({ matchType: e.target.value })}>{["Prefix", "Suffix", "Contains", "Exact"].map((t) => <option key={t}>{t}</option>)}</select></div>
                 <div className="field full"><PatternTester pattern={form.connection.fileNamePattern} kind={form.connection.matchType} names={misNames(form)} label="Attachments seen" /></div>
                 <div className="field"><label className="field-label">File Format ZIP</label><select className="select" value={form.connection.zipOption} data-testid="field-zip" onChange={(e) => setConn({ zipOption: e.target.value })}><option value="none">No ZIP</option><option value="zip">ZIP without password</option><option value="zippw">ZIP with password</option></select></div>
@@ -334,7 +356,7 @@ export default function CreditMisWizard() {
             </div><div style={{ marginTop: 12 }}><VaultNote /></div>
             <TestConnection conn={{ url: form.connection.url, loginId: form.connection.userId }} mode="auto" /></>)}
             {form.feedMode === "manual" && <div className="form-grid">
-              <div className="field"><label className="field-label">File Name Pattern</label><input className="input" value={form.connection.fileNamePattern} data-testid="field-manual-pattern" onChange={(e) => setConn({ fileNamePattern: e.target.value })} placeholder="CreditMIS_" {...A("fileNamePattern", form.connection.fileNamePattern, (v) => setConn({ fileNamePattern: v }))} /></div>
+              <div className="field"><label className="field-label">File Name Pattern</label><input className={"input" + (errors.fileNamePattern ? " invalid" : "")} value={form.connection.fileNamePattern} data-testid="field-manual-pattern" maxLength={50} onChange={(e) => setConn({ fileNamePattern: e.target.value })} placeholder="CreditMIS_" {...A("fileNamePattern", form.connection.fileNamePattern, (v) => setConn({ fileNamePattern: v }))} />{errors.fileNamePattern ? <span className="field-error">{errors.fileNamePattern}</span> : <span className="muted" style={{ fontSize: 12 }}>3 to 50 characters: letters, numbers, _ - . space</span>}</div>
               <div className="field"><label className="field-label">Match Type</label><select className="select" value={form.connection.matchType} onChange={(e) => setConn({ matchType: e.target.value })}>{["Prefix", "Suffix", "Contains", "Exact"].map((t) => <option key={t}>{t}</option>)}</select></div>
               <div className="field full"><PatternTester pattern={form.connection.fileNamePattern} kind={form.connection.matchType} names={misNames(form)} label="Files uploaded recently" /></div>
             </div>}

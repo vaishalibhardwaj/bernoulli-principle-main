@@ -1,0 +1,6 @@
+Statement of account (synthetic demo)
+Account No: XXXXXXXX (pick the account on screen)
+
+Txn Date,Value Date,Narration,Ref No,Debit,Credit,Running Balance
+17/12/2026,17/12/2026,NEFT-CAMSPAY-SUBSCRIPTION,N3510001,,100000.00,1100000.00
+17/12/2026,17/12/2026,UPI-SIP-COLLECTION,,,500.00,1100500.00

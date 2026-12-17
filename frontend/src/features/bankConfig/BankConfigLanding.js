@@ -51,6 +51,10 @@ export default function BankConfigLanding() {
   React.useEffect(() => { if (sp.get("status") || sp.get("q")) { sp.delete("status"); setSp(sp, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Only the AMC(s) this person is working on.
   const scoped = collections.bank_config.filter((c) => inScope(amcUser, amcOfAccount(c.accountNumber)));
+  // Alerts at 15, 7 and 1 day before a portal password expires (legacy recon_bank_pwd_expiration_setup).
+  const expiring = scoped.filter((c) => c.status === "active" && c.connection?.passwordValidUntil)
+    .map((c) => ({ c, days: Math.ceil((new Date(c.connection.passwordValidUntil + "T00:00") - new Date(new Date().toDateString())) / 86400000) }))
+    .filter((x) => x.days <= 15).sort((a, b) => a.days - b.days);
   const mineToFix = scoped.filter((c) => c.status === "rejected");
   const tab = tabPick || (mineToFix.length ? "rejected" : "all");
   const pending = scoped.filter((c) => c.status === "pending");
@@ -109,6 +113,20 @@ export default function BankConfigLanding() {
               <button className="btn btn-primary btn-sm" onClick={() => nav(`/bank-setup/edit/${c.id}`)} data-testid={"fix-" + c.id}>Fix <ArrowRight size={13} /></button>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Portal passwords that expire soon (legacy alerts at 15, 7 and 1 day) */}
+      {expiring.length > 0 && (
+        <div className="bs-fix" data-testid="pwd-expiry">
+          {expiring.slice(0, 4).map(({ c, days }) => (
+            <div key={c.id} className="bs-fix-row">
+              <AlertTriangle size={15} />
+              <div><b>{c.bankName} ·{String(c.accountNumber).slice(-4)}: portal password {days <= 0 ? "has expired" : `expires in ${days} day${days === 1 ? "" : "s"}`}</b><span>{days <= 1 ? "Critical: the pull stops when it expires. Renew it now." : days <= 7 ? "Tell the operations supervisor and the bank relationship team." : "Plan the change with the bank."} Valid until {c.connection.passwordValidUntil}.</span></div>
+              {canEdit && <button className="btn btn-outline btn-sm" onClick={() => nav(`/bank-setup/edit/${c.id}`)}>Update</button>}
+            </div>
+          ))}
+          {expiring.length > 4 && <span className="muted" style={{ fontSize: 12 }}>and {expiring.length - 4} more</span>}
         </div>
       )}
 

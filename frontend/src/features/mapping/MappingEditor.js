@@ -17,6 +17,9 @@ import { toast } from "sonner";
 const STEPS = [{ key: "sample", label: "Sample File" }, { key: "header", label: "Pick Header" }, { key: "map", label: "Map Columns" }];
 const SPLIT_AMOUNT = ["INSTRM_AMOUNT_CREDIT", "INSTRM_AMOUNT_DEBIT"];
 
+// Colour key on the save pop-up (PRD 7): what state each field is in before it goes for approval.
+const MAP_KEY = { mapped: "Mapped", mismatch: "Mapped, type does not match", auto: "Picked up automatically", pending: "Not mapped yet" };
+
 export default function MappingEditor() {
   const { type, id } = useParams();
   const nav = useNavigate();
@@ -91,8 +94,8 @@ export default function MappingEditor() {
     if (col && f.group === "input" && usedBy !== -1) { setDialog({ type: "inuse", idx, col, usedBy }); return; }
     applyMap(idx, col);
   };
-  const applyMap = (idx, col) => setMapping((m) => {
-    let next = m.fields.map((f, i) => i === idx ? { ...f, mappedColumn: col, source: "manual", status: col ? "mapped" : "pending" } : f);
+  const applyMap = (idx, col, mismatch = false) => setMapping((m) => {
+    let next = m.fields.map((f, i) => i === idx ? { ...f, mappedColumn: col, source: "manual", status: col ? "mapped" : "pending", mismatch: !!(col && mismatch) } : f);
     // PRD v1 — mapping INSTRM_AMOUNT disables (and clears) the separate credit / debit amount fields.
     if (m.fields[idx].systemField === "INSTRM_AMOUNT" && col) next = next.map((f) => SPLIT_AMOUNT.includes(f.systemField) ? { ...f, mappedColumn: "", status: "pending", incremental: false } : f);
     return { ...m, fields: next };
@@ -305,7 +308,7 @@ export default function MappingEditor() {
 
       {dialog?.type === "mismatch" && (
         <Modal id="mismatch-dialog" title="Column type mismatch" onClose={() => setDialog(null)}
-          footer={<><button className="btn btn-outline" onClick={() => setDialog(null)} data-testid="btn-remap">Re-map</button><button className="btn btn-danger" data-testid="btn-continue-anyway" onClick={() => { applyMap(dialog.idx, dialog.col); setOverrides((o) => o + 1); setDialog(null); toast("Override recorded"); }}>Continue anyway</button></>}>
+          footer={<><button className="btn btn-outline" onClick={() => setDialog(null)} data-testid="btn-remap">Re-map</button><button className="btn btn-danger" data-testid="btn-continue-anyway" onClick={() => { applyMap(dialog.idx, dialog.col, true); setOverrides((o) => o + 1); setDialog(null); toast("Override recorded"); }}>Continue anyway</button></>}>
           <p>You are mapping <b>{fields[dialog.idx].systemField}</b> ({fields[dialog.idx].attribute}) to column <b>“{dialog.col}”</b>, whose values do not look like that type. This is likely incorrect.</p>
           <p style={{ color: "hsl(var(--muted))" }}>Amount fields expect numbers such as <span className="tnum">25000.00</span>; date fields expect dates such as <span className="tnum">{meta?.dateSample || "03/04/2026"}</span>.</p>
         </Modal>
@@ -320,10 +323,12 @@ export default function MappingEditor() {
         <Modal id="submit-confirm" title="Confirm mapping submission" size="lg" onClose={() => setConfirmSubmit(false)}
           footer={<><button className="btn btn-outline" onClick={() => setConfirmSubmit(false)}>Review again</button><button className="btn btn-success" data-testid="btn-final-submit" onClick={doSubmit}><Send size={15} /> Submit {mappedCount} fields</button></>}>
           <p>Review every field before submitting for approval.{overrides > 0 && <> <b style={{ color: "hsl(var(--st-rejected))" }}>{overrides} “Continue anyway” override(s)</b> were recorded.</>} The mapping applies from the next file; files already loaded are not re-processed.</p>
+          <div className="mk-legend" data-testid="map-colour-key">{Object.entries(MAP_KEY).map(([k, l]) => <span key={k}><i className={"mk-dot mk-" + k} />{l}</span>)}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {fields.filter((f) => f.group === "input" || mapping.narrationSplit).map((f) => {
               const st = fieldStatus(f);
-              return <span key={f.systemField} className={"chip " + (st === "mapped" ? "chip-previous" : "chip-manual")} data-testid={"confirm-field-" + f.systemField}>{st === "mapped" ? <CheckCircle2 size={11} /> : st === "disabled" ? <Ban size={11} /> : <Clock size={11} />}{f.systemField}{f.incremental ? " · key" : ""}</span>;
+              const key = st !== "mapped" ? "pending" : f.mismatch ? "mismatch" : f.source && f.source !== "manual" ? "auto" : "mapped";
+              return <span key={f.systemField} className={"chip mk-" + key} title={MAP_KEY[key]} data-testid={"confirm-field-" + f.systemField}>{st === "mapped" ? <CheckCircle2 size={11} /> : st === "disabled" ? <Ban size={11} /> : <Clock size={11} />}{f.systemField}{f.incremental ? " · key" : ""}</span>;
             })}
           </div>
         </Modal>

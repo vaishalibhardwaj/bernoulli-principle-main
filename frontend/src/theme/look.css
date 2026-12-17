@@ -712,3 +712,28 @@ button.um2-amc { cursor: pointer; color: var(--text); } button.um2-amc:hover, bu
 /* A dialog opened from a side panel always sits above the panel */
 .overlay { z-index: 160 !important; }
 .rv-overlay { z-index: 170 !important; }
+
+/* File upload: checks drawer, statement diff, sample files (Central Setup PRD section 11) */
+.fu-samples { margin: 8px 0 0; font-size: 12.5px; color: var(--text-3); }
+.fu-samples a { color: var(--accent-ink, var(--text)); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.fu-samples svg { vertical-align: -1px; }
+.fu-checks { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.fu-checks li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
+.fu-checks li svg { flex: none; margin-top: 2px; }
+.fu-checks li.ok svg { color: var(--ok); } .fu-checks li.bad { border-color: var(--bad-dot); } .fu-checks li.bad svg { color: var(--bad); }
+.fu-checks li div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.fu-checks li span { color: var(--text-2); }
+.fu-diff { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; font-size: 13px; }
+.fu-diff h4 { margin: 0; font-size: 14px; }
+.fu-diff ul { margin: 0 0 4px; padding-left: 18px; }
+.fu-diff-act { margin-top: 6px; }
+.hint.pos { color: var(--ok); } .hint.neg { color: var(--bad); }
+
+/* Column mapping save pop-up: colour key */
+.mk-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 10px; font-size: 12.5px; color: var(--text-2); }
+.mk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.mk-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; border: 1px solid; }
+.chip.mk-mapped, .mk-dot.mk-mapped { background: #E7F5EC; border-color: #5BAE7A; color: #1E6B3A; }
+.chip.mk-mismatch, .mk-dot.mk-mismatch { background: #FFF4CC; border-color: #D9B23A; color: #6B5200; }
+.chip.mk-auto, .mk-dot.mk-auto { background: #F1ECFB; border-color: #9A82D1; color: #4B348A; }
+.chip.mk-pending, .mk-dot.mk-pending { background: #F1F2F4; border-color: #B8BDC4; color: #555B63; }

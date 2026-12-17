@@ -79,3 +79,74 @@ Additions to "Today: where each button goes":
 ## Today: size (addition)
 
 Today is compact: a smaller greeting, small header counts and cutoff indicator, and a Do this next card sized to its content (title in the size of a section heading, regular buttons). Previous and Skip for now sit on the same line as the actions.
+
+## File upload: what happens when a file arrives (Central Setup PRD, section 11)
+
+Uploading a bank statement or Credit MIS file in CSV or TXT now runs the same steps the pickup runs, straight away, on the real rows. Excel files still wait for the pickup.
+
+Bank statement checks, in this order. The first check that fails stops the file and nothing is inserted:
+1. A setup fits (an active setup for the account).
+2. Not older than 5 days (bank holidays not counted).
+3. Structure matches the fingerprint. The first file records the approved layout. A file whose columns differ is held as "Layout changed", with what was removed and added.
+4. One account per file.
+5. Mandatory columns filled.
+6. Credit/debit values known, through Transaction type mapping.
+7. Opening = previous closing.
+8. Running balance holds row by row. A break gives "Continuity break in bank statement. Breaks between line X and line Y", with the expected and actual balance.
+9. Duplicate rows. Each row gets a fingerprint and an occurrence number, so two identical SIP credits on one day both load.
+   - A file that starts like the rows already stored loads only its new tail.
+   - The same file again, or an older dump of the day, loads nothing.
+   - Anything else is held as "Statement changed".
+
+Statement changed:
+- The file's checks panel shows which stored rows are missing or changed and which rows are new.
+- "Replace the version" asks a teammate. The person who asked cannot approve it.
+- On approval the stored rows are replaced. The old rows are kept as superseded, never deleted, and both steps are written to the audit history.
+
+Setups marked "Bank sends only new rows" skip the start-of-file check and load only rows not already stored.
+
+Credit MIS:
+- Setup selection narrows the active setups by file structure, then header, then data, then file name pattern. If no single setup is left, the message is "Unable to identify unique configuration based on File Name Pattern."
+- Checks: one aggregator, required fields, settlement date not in the future, status known (the file's value wins; the setup's instrument status fills a blank), and gross minus fee minus GST equals net.
+- A row already loaded (same transaction ID and status) is skipped.
+
+Each uploaded file has "See checks", which lists the numbered checks with pass or fail and the message, and the counts read, new, already loaded and held.
+
+The File upload page has "Try with sample files" links (synthetic): three dumps of one day, a changed statement, a balance break, a new layout, and two Credit MIS files.
+
+## Bank statement setup: additions
+
+- Processing options: "Bank sends only new rows" (legacy is_incremental).
+- Processing options: "Receives aggregator settlements". When it is on, the aggregator and merchant ID are both required.
+- Connection (Auto and API): "Portal password valid until" (optional).
+- The Bank statements list shows setups whose password expires within 15 days:
+  - 15 days or less: plan the change with the bank.
+  - 7 days or less: tell the operations supervisor and the bank relationship team.
+  - 1 day or less: critical.
+
+## Credit MIS setup: additions
+
+- The list has four summary cards: All, Active, Inactive and Waiting for approval. All is selected by default, and the selected card filters the list and the export. Fix required stays as its own card when there are setups to fix.
+- Export file name is Credit_MIS_Summary_YYYYMMDD_HHMMSS.csv, with the columns Sl. No., Bank Name, Account Number, Feed Option, File Format and Status.
+- Email mode has a Trigger:
+  - Auto trigger takes exactly one sender.
+  - Manual trigger takes one or more senders, comma separated.
+- Senders are required, must be valid, are trimmed, and must not repeat. The receiver is required, valid, and a CAMS mailbox.
+- Subjects are required, at least 5 characters each, and must not repeat. Separate more than one subject with a semicolon.
+- File name pattern (Email and Manual) messages:
+  - "File Name Pattern is required."
+  - "Minimum 3 characters are required."
+  - "File Name Pattern already exists." (same pattern, mode and aggregator on another account)
+  - "Invalid File Name Pattern." (over 50 characters, or characters other than letters, numbers, _ - . space % and brackets)
+
+## Column mapping: save pop-up colour key
+
+The pop-up before submitting a mapping colours each field and shows a legend:
+- Green: mapped.
+- Yellow: mapped, but the type does not match (a "Continue anyway" override).
+- Purple: picked up automatically.
+- Grey: not mapped yet.
+
+## Note on the Central Setup PRD Word file
+
+docs/Central_Setup_PRD_Phase1.docx is built from scripts outside the repo, in /private/tmp/claude-501/s/315435209662/scratchpad/prd. It is being restyled to the blue enterprise design in another session. The items above still need to be added to its sections 6, 7, 10 and 11.

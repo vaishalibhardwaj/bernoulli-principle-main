@@ -1,0 +1,4 @@
+Transaction ID,Aggregator,Gross Amount,Fee,GST,Net Amount,Settlement Date,Status,Settlement UTR
+pay_DEMO0001,Razorpay,1000.00,20.00,3.60,976.40,16/12/2026,captured,UTRDEMO01
+pay_DEMO0002,Razorpay,2500.00,50.00,9.00,2441.00,16/12/2026,captured,UTRDEMO01
+pay_DEMO0003,Razorpay,500.00,10.00,1.80,488.20,16/12/2026,refunded,UTRDEMO01

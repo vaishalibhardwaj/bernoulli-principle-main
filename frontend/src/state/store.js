@@ -135,6 +135,15 @@ function load() {
         parsed.collections.users = parsed.collections.users.map((u) => (LEVEL[u.id] && !(u.roles || []).includes(LEVEL[u.id]) ? { ...u, roles: [...(u.roles || []), LEVEL[u.id]] } : u));
         // Personas removed from the demo switcher fall back to Meera.
         if (!PERSONAS.some((x) => x.id === parsed.persona)) parsed.persona = "usr_meera";
+        // Demo: Email and Manual Credit MIS setups get a file name pattern (aggregator code, MIS, last 4 of the account),
+        // so an uploaded file can be tied to exactly one setup (Credit MIS PRD, setup selection).
+        parsed.collections.credit_config = parsed.collections.credit_config.map((c) => (["email", "manual"].includes(c.feedMode) && !c.connection?.fileNamePattern
+          ? { ...c, connection: { ...(c.connection || {}), fileNamePattern: `${c.paCode === "RAZORPAY" ? "RZP" : c.paCode === "CASHFREE" ? "CF" : c.paCode}_MIS_${String(c.accountNumber).slice(-4)}`, matchType: "Prefix" } } : c));
+        // Demo: a few active Auto and API setups carry a portal password expiry date, so the 15 / 7 / 1 day alerts show.
+        if (!parsed.collections.bank_config.some((c) => c.connection?.passwordValidUntil)) {
+          let k = 0; const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+          parsed.collections.bank_config = parsed.collections.bank_config.map((c) => (c.status === "active" && ["auto", "api"].includes(c.downloadMode) && k < 9 ? { ...c, connection: { ...(c.connection || {}), passwordValidUntil: inDays([1, 6, 13, 40, 60, 75, 2, 9, 30][k++]) } } : c));
+        }
         // Layout changes moved to the AMCs Recon Ops open first (HDFC Bank → ICICI Prudential MF, ICICI Bank → HDFC Mutual Fund).
         parsed.collections.files = (parsed.collections.files || []).map((f) => ({ file_101: "ICICI Prudential MF", file_104: "HDFC Mutual Fund" }[f.id] && f.drift ? { ...f, amc: { file_101: "ICICI Prudential MF", file_104: "HDFC Mutual Fund" }[f.id] } : f));
         if (!Array.isArray(parsed.collections.file_uploads)) parsed.collections.file_uploads = [];
